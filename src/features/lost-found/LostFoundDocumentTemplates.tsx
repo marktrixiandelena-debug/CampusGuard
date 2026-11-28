@@ -110,3 +110,53 @@ export function TurnoverForm({fields={}}:{fields?:Partial<TurnoverFields>}){
     <DocumentField label="Additional Remarks" value={fields.remarks}/>
   </DocumentSheet>
 }
+export function UNCItemForm({template,fields:f}:{template:'lost'|'found'|'turnover';fields:Record<string,string>}){
+  const turnover=template==='turnover', lost=template==='lost'
+  const title=turnover?'Turn-over':lost?'Reported Lost':'Reported Found'
+  const [reportDate,reportTime]=(f[turnover?'turnoverAt':'reportedAt']??'').split('T')
+  const [itemDate,itemTime]=(f[turnover?'itemEventAt':lost?'lostAt':'foundAt']??'').split('T')
+  const line=(label:string,value?:string)=><div className="lf-unc-line"><dd>{value}</dd><dt>{label}</dt></div>
+  return <article className={`lf-document-sheet lf-unc-sheet lf-unc-${template}`} aria-label={title+' Form'}>
+    <header className="lf-unc-header">
+      <div aria-hidden="true"/>
+      <div>UNIVERSITY OF NUEVA CACERES<strong>{title}</strong>{lost?'FORM':'Form'}<br/>Security Office</div>
+      <div>{lost?'Doc. Control No:':'Doc. Control No.:'}<br/><b>{turnover?'UNC-FM-SO-04':'UNC-FM-SO-02'}</b></div>
+    </header>
+    <div className="lf-unc-body">
+      <section>
+        <h2>{title.toUpperCase()}</h2>
+        <div className="lf-unc-date">
+          <span>{turnover?'Date Turn Over':'Date Reported'}: <i>{reportDate}</i></span>
+          <span>{turnover?'Time Turn Over':'Time Reported'}: <i>{reportTime}</i></span>
+        </div>
+        <h3>{turnover?'Security Officer:':'Declarant:'}</h3>
+        <dl>
+          {line('Name:',turnover?f.releasingPersonnel:lost?f.reporterName:f.finderName)}
+          {line(turnover?'Designation, Post, TOD,':lost?'Year & Section/strand/ course':'Year & Section/Strand/Course',turnover?f.officerDuty:f.academicDetails)}
+          {line('Contact Number (Optional)',turnover?f.officerContact:f.contact)}
+        </dl>
+        {turnover&&<p>Received by: {f.recipientName}</p>}
+        <p className="lf-unc-signature">SIGNATURE OVER PRINTED NAME</p>
+      </section>
+      <section>
+        <h2>{turnover?'TURNED-OVER ITEM':lost?'LOST ITEM':'FOUND ITEM'}</h2>
+        <h3>Item Description:</h3>
+        <dl>
+          {line('Kind of Item',f.itemName)}
+          {line('Brand, Model and Color',f.brandModelColor)}
+          <div className="lf-unc-event">
+            {line('Where',turnover?f.itemLocation:lost?f.lastKnownLocation:f.foundLocation)}
+            {line('Date',itemDate)}
+            {line(lost?'TIME':'Time',itemTime)}
+          </div>
+          <div className="lf-unc-description">{line(turnover?'Description/s (Distinguishing':'Description/s (Distinguishing feature/s)',f.itemDescription)}</div>
+        </dl>
+      </section>
+    </div>
+    <footer className="lf-unc-footer">
+      <span>Effectivity date: {lost?'06/1/2024':'06/01/2024'}</span>
+      <span>{lost?'Revision No:':'Revision No.:'} 0</span>
+      <span>{lost?'Page No:':'Page No.:'} 1 of 1</span>
+    </footer>
+  </article>
+}

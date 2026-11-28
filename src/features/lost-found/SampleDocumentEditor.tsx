@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import { Field, Modal, Segments } from '../../shared/ui/ui'
 import { itemCategories, itemReporterTypes } from './item-intake'
-import { ReportedFoundForm, ReportedLostForm, TurnoverForm } from './LostFoundDocumentTemplates'
+import { UNCItemForm, ReportedFoundForm, ReportedLostForm, TurnoverForm } from './LostFoundDocumentTemplates'
 import type { ReportedFoundFields, ReportedLostFields, TurnoverFields } from './LostFoundDocumentTemplates'
 import './lost-found-document-editor.css'
 
@@ -61,7 +61,7 @@ type Confirmation = {title:string; confirmLabel:string; apply:()=>void}
 const pageHeight = 297 * 96 / 25.4
 
 // Values for date/time controls are Manila wall-clock strings in datetime-local format.
-export function SampleDocumentEditor({template,initialValues,close,lockedFields=[],readOnly=false,onSave,intake,previewOnly=false,autoPrint=false}:TemplateInput&{
+export function SampleDocumentEditor({template,initialValues,close,lockedFields=[],readOnly=false,onSave,intake,previewOnly=false,autoPrint=false,pendingRelease=false,legacy=false}:TemplateInput&{
   close:()=>void
   lockedFields?:readonly string[]
   readOnly?:boolean
@@ -69,9 +69,18 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
   intake?:{campusToday:string; photo:ReactNode; photoLoading:boolean; hasPhoto:boolean; clearPhoto:()=>void}
   previewOnly?:boolean
   autoPrint?:boolean
+  legacy?:boolean
+  pendingRelease?:boolean
 }){
   const spec=sampleTemplates[template]
-  const groups:readonly FieldGroup<string>[]=spec.groups
+  const extra:readonly FieldGroup<string>[]=[
+    ['Printed item details', [['brandModelColor','Brand, model and color'],...(template==='turnover'?
+      [['itemLocation','Where'],['itemEventAt','Item date and time','datetime-local']] as const:[])]],
+    template==='turnover'?['Security officer', [['officerDuty','Designation, post and TOD'],['officerContact','Officer contact (optional)','tel']]]:
+      ['Declarant', [['academicDetails','Year & Section/Strand/Course']]],
+  ]
+  const groups:readonly FieldGroup<string>[]=[...spec.groups,...(!legacy?extra:[])].map(([label,fields])=>
+    [label,fields.filter(([name])=>legacy||!(intake&&template==='found'&&(name==='finderName'||name==='contact')))])
   const Sheet=spec.Sheet
   const formId=useId()
   const [baseline]=useState<Record<string,string>>(()=>({...initialValues}))
@@ -182,11 +191,14 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
   const sheetValues=Object.fromEntries(groups.flatMap(([,fields])=>fields.map(([name,,type])=>[
     name,type==='datetime-local'?values[name]?.replace('T',' '):values[name],
   ])))
+  const sheet=legacy?<Sheet fields={sheetValues}/>:<UNCItemForm template={template} fields={{
+    ...values,...(intake&&template==='found'?{finderName:intakeValues.recordReporter??'',contact:intakeValues.recordContact??''}:{})
+  }}/>
   return <>
-    <Modal title={spec.title} subtitle={readOnly?'Saved sample document':'Prepare a sample document'} className="lf-document-editor"
+    <Modal title={spec.title} subtitle={readOnly?'Saved document':'Prepare a document'} className="lf-document-editor"
       close={close} onDismissRequest={finish=>expanded?leaveExpanded():discard(finish)}>
       {dismiss=><>
-        {template==='turnover'&&<p className="lf-editor-notice callout info">This sample is for document preparation. Use the item’s protected release workflow to record a handover.</p>}
+        {template==='turnover'&&<p className="lf-editor-notice callout info">This form is for document preparation. Use the item’s protected release workflow to record a handover.</p>}
         {!expanded&&<div className="lf-editor-view-switch">
           <Segments label="Document workspace view" options={['Editor','Preview']} value={view} change={setView}/>
         </div>}
@@ -249,7 +261,7 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
               </div>
             </div>
             <div className="lf-editor-viewport" ref={viewport} tabIndex={0} aria-label="Scrollable document preview">
-              <div className="lf-editor-paper" ref={paper} style={{zoom:factor}}><Sheet fields={sheetValues}/></div>
+              <div className="lf-editor-paper" ref={paper} style={{zoom:factor}}>{sheet}</div>
             </div>
           </section>
         </div>
@@ -257,8 +269,8 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
         <footer className="lf-editor-footer">
           <button type="button" className="outline" onClick={()=>expanded?discard(close):dismiss()}>{readOnly?'Close':'Cancel'}</button>
           {!readOnly&&<button type="button" className="outline" disabled={!changed} onClick={reset}>Reset fields</button>}
-          {onSave?<button type="button" className="primary" onClick={save} disabled={intake?.photoLoading}>{intake?'Save item and document':'Save document'}</button>:
-            !previewOnly&&<button type="button" className="primary" onClick={()=>{if(!focusInvalidField())window.print()}}>Print / Save as PDF</button>}
+          {onSave&&<button type="button" className="primary" onClick={save} disabled={intake?.photoLoading}>{pendingRelease?'Use form notes':intake?'Save item and document':'Save document'}</button>}
+          {(!onSave||pendingRelease)&&!previewOnly&&<button type="button" className={pendingRelease?'outline':'primary'} onClick={()=>{if(!focusInvalidField())window.print()}}>Print / Save as PDF</button>}
         </footer>
       </>}
     </Modal>
@@ -267,7 +279,7 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
       <button type="button" className="outline" onClick={dismiss}>Keep editing</button>
       <button type="button" className="danger" onClick={()=>{setConfirmation(undefined);confirmation.apply()}}>{confirmation.confirmLabel}</button>
     </footer>}</Modal>}
-    {!onSave&&!previewOnly&&createPortal(<div className="lf-editor-print-root"><Sheet fields={sheetValues}/></div>,document.body)}
+    {(!onSave||pendingRelease)&&!previewOnly&&createPortal(<div className="lf-editor-print-root" data-pending-release={pendingRelease}>{sheet}</div>,document.body)}
   </>
 }
 

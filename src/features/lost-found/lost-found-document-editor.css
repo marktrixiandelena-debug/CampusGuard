@@ -54,6 +54,13 @@ dialog.lf-document-editor[open]{
   .lf-editor-zoom button{font-size:12px}
 }
 @media print{
+  .lf-editor-print-root[data-pending-release=true] .lf-document-sheet::before{
+    content:"Pending physical release";
+    display:block;
+    text-align:center;
+    font-weight:700;
+    margin-bottom:3mm;
+  }
   body:has(>.lf-editor-print-root){margin:0!important;padding:0!important;background:#fff!important}
   body:has(>.lf-editor-print-root)>:not(.lf-editor-print-root){display:none!important}
   body>.lf-editor-print-root{display:block}

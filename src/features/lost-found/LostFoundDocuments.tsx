@@ -1,3 +1,4 @@
+import { FileSearch, FilePlus2, FileCheck, Plus, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import type { Item } from '../../data/data'
 import { dateLabel } from '../../data/data'
@@ -36,18 +37,28 @@ export function LostFoundDocuments({items,documents,onNew,onExisting,onTurnover,
   }
   const empty=<p className="empty">{documents.length?'No documents match your filters.':'No saved documents yet.'}</p>
   return <>
-    <Panel title="Document templates" className="lf-template-panel">
+    <Panel title="Document Templates" className="lf-template-panel">
+      <p className="lf-template-intro muted">Prepare institutional Lost and Found forms.</p>
       <ul className="lf-template-list">
-        {(Object.keys(itemDocumentTitles) as ItemDocumentTemplate[]).map(template=><li key={template} data-template={template}>
-          <strong>{itemDocumentTitles[template]}</strong>
-          <div className="lf-document-actions" role="group" aria-label={itemDocumentTitles[template]}>
-            <button type="button" className="outline" onClick={()=>onNew(template)}>New item</button>
-            <button type="button" className="outline" onClick={()=>onExisting(template)}>Existing item</button>
+        {([
+          {type:'lost', title:'Reported Lost', code:'UNC-FM-SO-02', description:'Document a missing item.', Icon:FileSearch},
+          {type:'found', title:'Reported Found', code:'UNC-FM-SO-02', description:'Document recovered property.', Icon:FilePlus2},
+          {type:'turnover', title:'Turn-over', code:'UNC-FM-SO-04', description:'Document the release of an item.', Icon:FileCheck},
+        ] as const).map(({type:template,title,code,description,Icon})=><li key={template} data-template={template}>
+          <span className="lf-template-icon"><Icon size={20} aria-hidden="true"/></span>
+          <h3>{title}</h3>
+          <p className="lf-template-code muted">{code}</p>
+          <p className="lf-template-description">{description}</p>
+          <div className="lf-template-actions" role="group" aria-label={itemDocumentTitles[template]}>
+            {template==='turnover'?<>
+              <button type="button" className="primary" onClick={onTurnover}>Select Found Item</button>
+              <small className="lf-template-protected muted"><ShieldCheck size={14} aria-hidden="true"/>Protected release</small>
+            </>:<>
+              <button type="button" className="primary" onClick={()=>onNew(template)}><Plus size={16} aria-hidden="true"/>New item</button>
+              <button type="button" className="outline" onClick={()=>onExisting(template)}>Existing item</button>
+            </>}
           </div>
         </li>)}
-        <li data-template="turnover"><div><strong>Turn-over Form</strong><small className="muted block">Preview for an eligible Found item.</small></div>
-          <button type="button" className="outline" onClick={onTurnover}>Prepare preview</button>
-        </li>
       </ul>
     </Panel>
     <Panel title="Generated documents">

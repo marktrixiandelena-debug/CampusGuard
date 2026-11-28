@@ -34,9 +34,9 @@ export function ReleaseFacts({item}:{item:Item}){
   </dl>
 }
 
-export default function ItemDetails({item,linked,handover=item,close,actionLabel,advance,documents,onPrepare,onOpenDocument}:{
+export default function ItemDetails({item,linked,handover=item,close,actionLabel,advance,documents,onPrepare,onOpenDocument,verifyDirect}:{
   item:Item; linked?:Item; handover?:Item; close:()=>void; actionLabel:string; advance:()=>void
-  documents:readonly ItemDocument[]; onPrepare:()=>void; onOpenDocument:(document:ItemDocument)=>void
+  documents:readonly ItemDocument[]; onPrepare:()=>void; onOpenDocument:(document:ItemDocument)=>void; verifyDirect?:()=>void
 }){
   const [expanded,setExpanded]=useState(false),[failedPhoto,setFailedPhoto]=useState('')
   const body=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),photoHeading=useRef<HTMLHeadingElement>(null),itemHeading=useRef<HTMLHeadingElement>(null)
@@ -85,6 +85,7 @@ export default function ItemDetails({item,linked,handover=item,close,actionLabel
         </div></div></section>}
         {hasOwnershipFacts&&<section className="lost-item-section"><h3>Ownership verification</h3><OwnershipFacts item={handover}/></section>}
         {(hasReleaseFacts||returned)&&<section className="lost-item-section"><h3>Physical handover</h3>{hasReleaseFacts?<ReleaseFacts item={handover}/>:<p className="muted">Handover details not recorded.</p>}</section>}
+        {item.type==='Lost'&&item.status!=='Returned'&&handover.status==='Returned'&&<p className="muted">Recovery for this Lost report is still open for follow-up.</p>}
         {template&&<section className="lost-item-section lf-associated-documents">
           <div className="lf-associated-header"><h3>Associated Documents</h3>
             <button type="button" className="outline" onClick={onPrepare}>Prepare {itemDocumentTitles[template]}</button>
@@ -105,6 +106,9 @@ export default function ItemDetails({item,linked,handover=item,close,actionLabel
         </details>
       </>}
     </div>
-    <footer><button type="button" className="outline" onClick={close}>Close</button>{expanded?<button type="button" className="outline lost-item-photo-back" onClick={()=>setExpanded(false)}><ArrowLeft size={16} aria-hidden="true"/>Back to item details</button>:!returned&&<button type="button" className="primary" onClick={advance}>{actionLabel}</button>}</footer>
+    <footer><button type="button" className="outline" onClick={close}>Close</button>{expanded?<button type="button" className="outline lost-item-photo-back" onClick={()=>setExpanded(false)}><ArrowLeft size={16} aria-hidden="true"/>Back to item details</button>:!returned&&<>
+      <button type="button" className={verifyDirect?'outline':'primary'} onClick={advance}>{actionLabel}</button>
+      {verifyDirect&&<button type="button" className="primary" onClick={verifyDirect}>Verify Ownership</button>}
+    </>}</footer>
   </div>
 }

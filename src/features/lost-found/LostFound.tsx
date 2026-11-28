@@ -10,7 +10,7 @@ import type { Item } from '../../data/data'
 import { ItemMatchReview } from './ItemMatchReview'
 import ItemDetails, { OwnershipFacts, ReleaseFacts } from './ItemDetails'
 import type { SampleTemplate } from './SampleDocumentEditor'
-import { itemDocumentPrefill, itemDocumentTemplate } from './item-documents'
+import { itemDocumentPrefill, itemDocumentTemplate, reciprocalLostReport } from './item-documents'
 import { itemDocumentTitles } from './item-documents'
 import type { ItemDocument, ItemDocumentTemplate } from './item-documents'
 import { intakeFromDocument, itemCategories as categories, itemReporterTypes } from './item-intake'
@@ -30,11 +30,8 @@ const staticImages=import.meta.glob('/public/design/*',{eager:true,query:'?url',
 
 const itemSorts=['Newest First','Oldest First','Item Name A-Z','Item Name Z-A','Category A-Z','Category Z-A','Location A-Z','Location Z-A']
 const logbookDefaults={...itemFilterDefaults,display:'Table',page:'1',pageSize:'10'}
-type DocumentSession={id:string;itemId:string;template:SampleTemplate;fields:Readonly<Record<string,string>>;mode:'attached'|'saved'|'intake'|'turnover';autoPrint?:boolean}
+type DocumentSession={id:string;itemId:string;template:SampleTemplate;fields:Readonly<Record<string,string>>;mode:'attached'|'saved'|'intake'|'turnover';autoPrint?:boolean;revision?:1}
 type Stage='record'|'view'|'matches'|'linked'|'verify'|'verified'|'release'|'returned'
-function reciprocalLostReport(items:Item[],found:Item){
-  return items.find(item=>item.id===found.matchedId&&item.type==='Lost'&&item.matchedId===found.id&&item.category===found.category)
-}
 function canVerify(item:Item|undefined):item is Item{
   return item?.type==='Found'&&item.status!=='Returned'&&!item.ownershipVerified&&!item.verification&&!item.release
 }
@@ -44,7 +41,7 @@ function canRelease(item:Item|undefined):item is Item{
 export default function LostFound(){
   const summaryHref=useSummaryHref()
   const campusToday=useCampusDate()
-  const {items,setItems,itemDocuments,saveItemDocument,createItemRecord,currentUser}=useDemo()
+  const {items,setItems,itemDocuments,saveItemDocument,createItemRecord,confirmItemRelease,currentUser}=useDemo()
   const [params,setParams]=useSearchParams()
   const documentsTab=params.get('tab')==='documents'
   const recordsParams=new URLSearchParams(params);recordsParams.delete('tab')
@@ -56,6 +53,7 @@ export default function LostFound(){
   const clearFilters=()=>{const next=new URLSearchParams(params);for(const key of ['search','type','status','period','category','view','page'])next.delete(key);setParams(next,{replace:true})}
   const [stage,setStage]=useState<Stage|null>(null),[selectedId,setSelectedId]=useState(''),[recordType,setRecordType]=useState('Lost'),[photo,setPhoto]=useState<string>(),[error,setError]=useState('')
   const [recordChoice,setRecordChoice]=useState<'method'|'type'>()
+  const [releaseFields,setReleaseFields]=useState<Record<string,string>>({})
   const [picker,setPicker]=useState<SampleTemplate>()
   const [documentEditor,setDocumentEditor]=useState<DocumentSession>()
   const workflowOrigin=useRef<HTMLElement|null>(null)
@@ -123,9 +121,9 @@ export default function LostFound(){
     const template=itemDocumentTemplate(item)
     if(template)setDocumentEditor({id:crypto.randomUUID(),itemId:item.id,template,fields:itemDocumentPrefill(item),mode:'attached'})
   }
-  function openSaved({id,itemId,template,fields}:ItemDocument,autoPrint=false){
+  function openSaved({id,itemId,template,fields,revision}:ItemDocument,autoPrint=false){
     rememberOrigin()
-    setDocumentEditor({id,itemId,template,fields,mode:'saved',autoPrint})
+    setDocumentEditor({id,itemId,template,fields,revision,mode:'saved',autoPrint})
   }
   function newFromForm(template:ItemDocumentTemplate){
     const itemId='LF-'+crypto.randomUUID().slice(0,8)
@@ -139,11 +137,13 @@ export default function LostFound(){
   function chooseExisting(item:Item){
     if(picker==='turnover'){
       if(!turnOverEligible(item))return
+      const saved=itemDocuments.find(document=>document.itemId===item.id&&document.template==='turnover')
+      if(saved){setPicker(undefined);setDocumentEditor({...saved,mode:'saved'});return}
       const release=item.release
       const at=release?campusDateTime(new Date(release.at)):undefined
       const fields={itemReference:item.id,itemName:item.name,itemDescription:item.description,
         recipientName:(release?item.recipient:item.claimant)??'',recipientVerification:item.verification?.idType??'',
-        turnoverAt:at?at.date+'T'+at.time:'',releasingPersonnel:release?.actorName??''}
+        itemLocation:item.location,turnoverAt:at?at.date+'T'+at.time:'',releasingPersonnel:release?.actorName??''}
       setDocumentEditor({id:crypto.randomUUID(),itemId:item.id,template:'turnover',fields,mode:'turnover'})
     }else prepareDocument(item)
     setPicker(undefined)
@@ -161,13 +161,14 @@ export default function LostFound(){
   function saveDocument(values:Record<string,string>,intakeValues:Record<string,string>){
     if(!documentEditor||documentEditor.template==='turnover')return false
     const {id,itemId,template,mode}=documentEditor
-    const input={id,itemId,template,fields:values}
+    const input={id,itemId,template,revision:1 as const,fields:values}
     return mode==='intake'?createItemRecord(itemId,intakeFromDocument(template,{...values,...intakeValues},photo),input):
       saveItemDocument(input)
   }
   const found=selected?.type==='Found'?selected:
     linked?.type==='Found'&&reciprocalLostReport(items,linked)?.id===selected?.id?linked:undefined
   function beginConfirmation(next:'verify'|'release'){
+    if(next==='release')setReleaseFields({})
     confirmationSubmitted.current=false
     setError('')
     setStage(next)
@@ -176,7 +177,7 @@ export default function LostFound(){
     event.preventDefault()
     if(confirmationSubmitted.current||currentUser?.role!=='Security Head'||!canVerify(found))return
     const lost=reciprocalLostReport(items,found)
-    if(!lost||lost.status==='Returned'){setError('The linked lost report is unavailable for verification.');return}
+    if(found.matchedId&&(!lost||lost.status==='Returned')){setError('The linked lost report is unavailable for verification.');return}
     const fields=new FormData(event.currentTarget)
     const claimant=String(fields.get('claimant')??'').trim()
     const evidence=String(fields.get('evidence')??'').trim()
@@ -191,7 +192,7 @@ export default function LostFound(){
       const item=records.find(record=>record.id===found.id)
       if(!canVerify(item))return records
       const currentLost=reciprocalLostReport(records,item)
-      if(currentLost?.id!==lost.id||currentLost.status==='Returned')return records
+      if(item.matchedId!==found.matchedId||currentLost?.id!==lost?.id||currentLost?.status==='Returned')return records
       return records.map(record=>record.id===item.id?{...record,ownershipVerified:true,claimant,evidence,verification}:record)
     })
     setSelectedId(found.id)
@@ -208,22 +209,18 @@ export default function LostFound(){
       setError('Enter the recipient and release location, then confirm the physical handover.')
       return
     }
-    const release={actorId:currentUser.accountId,actorName:currentUser.name,at:new Date().toISOString()}
+    if(!confirmItemRelease({itemId:found.id,recipient,location:releaseLocation,remarks:releaseFields.remarks??'',formFields:releaseFields,
+      confirmed:fields.has('handoverConfirmed'),recoverLinked:fields.has('recoverLinked')})){
+      setError('Release could not be recorded. Review the verification and linked report.')
+      return
+    }
     confirmationSubmitted.current=true
-    setItems(records=>{
-      const item=records.find(record=>record.id===found.id)
-      if(!canRelease(item))return records
-      const lost=reciprocalLostReport(records,item)
-      return records.map(record=>{
-        if(record.id===item.id)return {...record,status:'Returned',recipient,releaseLocation,release}
-        if(record.id===lost?.id&&record.status!=='Returned')return {...record,status:'Returned'}
-        return record
-      })
-    })
     setSelectedId(found.id)
     setError('')
-    setStage('returned')
   }
+  useEffect(()=>{
+    if(stage==='release'&&confirmationSubmitted.current&&selected?.status==='Returned'&&selected.release)setStage('returned')
+  },[stage,selected])
   function advanceItem(){
     if(canRelease(found)){
       setSelectedId(found.id)
@@ -270,7 +267,7 @@ export default function LostFound(){
       {recordChoice==='method'?<>
         <button type="button" className="outline" onClick={openQuick}>Quick Record</button>
         <button type="button" className="outline" onClick={()=>setRecordChoice('type')}>Record with Form</button>
-      </>:(Object.keys(itemDocumentTitles) as ItemDocumentTemplate[]).map(template=><button key={template} type="button" className="outline"
+      </>:(['lost','found'] as const).map(template=><button key={template} type="button" className="outline"
         onClick={()=>newFromForm(template)}>{itemDocumentTitles[template]}</button>)}
     </div><Footer close={dismiss}/></>}
   </Modal>}
@@ -291,7 +288,8 @@ export default function LostFound(){
   {selected&&stage&&stage!=='record'&&<Modal key={stage} title={({view:'Item Details',matches:'Possible Matches',linked:'Linked Reports',verify:'Verify Ownership',verified:'Ownership Verified',release:'Record Physical Release',returned:'Item Returned'})[stage]} className={stage==='view'?'lost-item-dialog':undefined} close={close} subtitle={stage==='verify'?'The claimant must appear in person for verification.':stage==='release'?'Only proceed after handing the item to the verified claimant.':undefined}>{dismiss=><>
     {stage!=='matches'&&stage!=='view'&&<div className="detail-heading"><div><h3>{selected.name}</h3><Badge value={selected.type}/></div><Badge value={selected.status}/></div>}
     {stage==='view'&&<ItemDetails key={selected.id} item={selected} linked={linked} handover={found} close={dismiss} actionLabel={canRelease(found)?'Record Physical Release':selected.matchedId?'View Linked Reports':'Review Matches'} advance={advanceItem}
-      documents={itemDocuments.filter(document=>document.itemId===selected.id)} onPrepare={()=>{rememberOrigin();prepareDocument(selected)}}
+      documents={itemDocuments.filter(document=>document.itemId===selected.id)} verifyDirect={selected.type==='Found'&&canVerify(selected)?()=>beginConfirmation('verify'):undefined}
+      onPrepare={()=>{rememberOrigin();prepareDocument(selected)}}
       onOpenDocument={document=>openSaved(document)}/>}
     {stage==='matches'&&<ItemMatchReview selected={selected} items={items} link={linkReports} close={dismiss}/>}
     {stage==='linked'&&<><div className="callout amber"><strong>Possible Match &mdash; Awaiting Review</strong><p>The found item and lost report are linked for Security Office review.</p></div><h3>Reports Linked for Review</h3><div className="form-grid">{[selected,linked].filter(Boolean).map(i=><div className="callout" key={i!.id}><strong>{i!.type.toUpperCase()} REPORT</strong><p>{i!.name}</p><p>{i!.location} · {dateLabel(i!.date)}</p></div>)}</div><p>Compare unique details and confirm identity and ownership in person. Do not release yet.</p><Footer close={dismiss}>{canVerify(found)&&<button className="primary" onClick={()=>beginConfirmation('verify')}>Verify Ownership</button>}</Footer></>}
@@ -323,6 +321,18 @@ export default function LostFound(){
         <Field label="Release Date / Time"><input disabled value="Recorded on confirmation (Asia/Manila)"/></Field>
       </div>
       <div className="checks"><label><input name="handoverConfirmed" type="checkbox" required/>I confirm the item was physically handed to the verified claimant.</label></div>
+      {found&&reciprocalLostReport(items,found)?.status==='Returned'?null:found&&reciprocalLostReport(items,found)&&
+        <label className="checks"><span><input name="recoverLinked" type="checkbox"/> I confirm recovery for the linked Lost report.</span></label>}
+      <button type="button" className="outline" onClick={event=>{
+        const fields=new FormData(event.currentTarget.form!)
+        rememberOrigin()
+        setDocumentEditor({id:crypto.randomUUID(),itemId:selected.id,template:'turnover',mode:'turnover',fields:{
+          itemLocation:selected.location,...releaseFields,
+          itemReference:selected.id,itemName:selected.name,itemDescription:selected.description,
+          recipientName:String(fields.get('recipient')||selected.claimant||''),
+          recipientVerification:selected.verification?.idType??'',releasingPersonnel:currentUser?.name??'',turnoverAt:'',
+        }})
+      }}>Prepare Turn-over Form</button>
       {error&&<p role="alert" className="error-text">{error}</p>}
       <Footer close={dismiss}><button className="primary" type="submit">Confirm Release</button></Footer>
     </form>}
@@ -335,9 +345,13 @@ export default function LostFound(){
   </>}</Modal>}
   {documentEditor&&<Suspense fallback={<p role="status">Loading document…</p>}>
     <SampleDocumentEditor key={documentEditor.id} template={documentEditor.template} initialValues={documentEditor.fields}
-      lockedFields={Object.keys(documentEditor.fields).filter(name=>documentEditor.mode!=='turnover'||name==='itemReference'||name==='itemName'||name==='itemDescription')}
-      readOnly={documentEditor.mode==='saved'} autoPrint={documentEditor.autoPrint} previewOnly={documentEditor.mode==='turnover'} close={closeDocument}
+      lockedFields={documentEditor.mode==='turnover'&&stage==='release'?
+        ['referenceNumber','itemReference','itemName','itemDescription','recipientName','recipientVerification','releasingPersonnel','turnoverAt']:
+        Object.keys(documentEditor.fields).filter(name=>documentEditor.mode!=='turnover'||name==='itemReference'||name==='itemName'||name==='itemDescription')}
+      legacy={documentEditor.mode==='saved'&&!documentEditor.revision} readOnly={documentEditor.mode==='saved'} autoPrint={documentEditor.autoPrint} previewOnly={documentEditor.mode==='turnover'&&stage!=='release'}
+      pendingRelease={documentEditor.mode==='turnover'&&stage==='release'} close={closeDocument}
       intake={documentEditor.mode==='intake'?{campusToday,photo:photoFields,photoLoading,hasPhoto:!!photo,clearPhoto:removePhoto}:undefined}
-      onSave={documentEditor.mode==='attached'||documentEditor.mode==='intake'?saveDocument:undefined}/>
+      onSave={documentEditor.mode==='attached'||documentEditor.mode==='intake'?saveDocument:
+        documentEditor.mode==='turnover'&&stage==='release'?fields=>{setReleaseFields(fields);return true}:undefined}/>
   </Suspense>}</>
 }

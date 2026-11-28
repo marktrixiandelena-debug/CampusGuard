@@ -1,17 +1,45 @@
 import type { Item } from '../../data/data.ts'
 import { isReportDate } from '../reporting/reporting.ts'
 
-export const itemDocumentTitles = {lost:'Reported Lost Form',found:'Reported Found Form'} as const
-export type ItemDocumentTemplate = keyof typeof itemDocumentTitles
+export const itemDocumentTitles = {lost:'Reported Lost Form',found:'Reported Found Form',turnover:'Turn-over Form'} as const
+export type ItemDocumentTemplate = 'lost'|'found'
 export type ItemDocument = {
   id: string
   itemId: string
-  template: ItemDocumentTemplate
+  template: ItemDocumentTemplate|'turnover'
+  revision?: 1
   fields: Readonly<Record<string,string>>
   createdAt: string
   preparedBy: {id:string;name:string}
 }
 export type NewItemDocument = Omit<ItemDocument,'createdAt'|'preparedBy'>
+
+export function reciprocalLostReport(items:Item[],found:Item){
+  return items.find(item=>item.id===found.matchedId&&item.type==='Lost'&&item.matchedId===found.id&&item.category===found.category)
+}
+
+export function recordItemRelease(state:{items:Item[];itemDocuments:ItemDocument[]},input:{
+  itemId:string;recipient:string;location:string;remarks:string;confirmed:boolean;recoverLinked:boolean;formFields?:Readonly<Record<string,string>>
+},actor:{role:string;accountId:string;name:string},at:string,manilaTime:string){
+  const found=state.items.find(item=>item.id===input.itemId)
+  const id='TURNOVER-'+input.itemId
+  const recipient=input.recipient.trim(),releaseLocation=input.location.trim()
+  if(actor.role!=='Security Head'||!input.confirmed||!recipient||!releaseLocation||found?.type!=='Found'||
+    found.status==='Returned'||!found.ownershipVerified||!found.verification||!found.claimant||found.release||
+    state.itemDocuments.some(document=>document.id===id))return state
+  const lost=reciprocalLostReport(state.items,found)
+  if(input.recoverLinked&&(!lost||lost.status==='Returned'))return state
+  const release={at,actorId:actor.accountId,actorName:actor.name}
+  const document:ItemDocument={id,itemId:found.id,template:'turnover',revision:1,createdAt:at,
+    preparedBy:{id:actor.accountId,name:actor.name},
+    fields:{brandModelColor:input.formFields?.brandModelColor??'',itemEventAt:input.formFields?.itemEventAt??'',
+      itemLocation:input.formFields?.itemLocation??found.location,officerDuty:input.formFields?.officerDuty??'',officerContact:input.formFields?.officerContact??'',
+      referenceNumber:id,itemReference:found.id,itemName:found.name,itemDescription:found.description,
+      recipientName:recipient,recipientVerification:found.verification.idType,turnoverAt:manilaTime,
+      releasingPersonnel:actor.name,remarks:input.remarks.trim()}}
+  return {items:state.items.map(item=>item.id===found.id?{...item,status:'Returned',recipient,releaseLocation,release}:
+    input.recoverLinked&&item.id===lost?.id?{...item,status:'Returned'}:item),itemDocuments:[document,...state.itemDocuments]}
+}
 
 export function itemDocumentTemplate(item:Item){
   return item.type==='Lost'?'lost':item.type==='Found'?'found':undefined
@@ -25,6 +53,6 @@ export function itemDocumentPrefill(item:Item):Record<string,string>{
   }
   if(isReportDate(item.date)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(item.time))fields.reportedAt=item.date+'T'+item.time
   if(item.type==='Lost')Object.assign(fields,{lastKnownLocation:item.location,reporterName:item.reporter,contact:item.contact})
-  if(item.type==='Found')fields.foundLocation=item.location
+  if(item.type==='Found')Object.assign(fields,{foundLocation:item.location,finderName:item.reporter,contact:item.contact})
   return Object.fromEntries(Object.entries(fields).filter(([,value])=>value.trim()))
 }

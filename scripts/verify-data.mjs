@@ -6,7 +6,7 @@ import { weeklyDeployment } from '../src/features/personnel/deployment.ts'
 import { dutyResponsibility, weeklyDutyGroups } from '../src/features/personnel/weekly-duty-groups.ts'
 import { campusDateTime } from '../src/features/visitors/visitor-data.ts'
 import { mockAccounts } from '../src/features/auth/auth-data.ts'
-import { itemDocumentPrefill, itemDocumentTemplate } from '../src/features/lost-found/item-documents.ts'
+import { itemDocumentPrefill, itemDocumentTemplate, recordItemRelease } from '../src/features/lost-found/item-documents.ts'
 import { buildItemRecord, intakeFromDocument } from '../src/features/lost-found/item-intake.ts'
 import { assignments, incidents, items, overlaps, people, periodMatches, TODAY, visits } from '../src/data/data.ts'
 
@@ -21,9 +21,26 @@ assert.deepEqual(itemDocumentPrefill(lostFormItem),{
   reportedAt:lostFormItem.date+'T'+lostFormItem.time,lastKnownLocation:lostFormItem.location,reporterName:lostFormItem.reporter,contact:lostFormItem.contact,
 })
 const foundFields=itemDocumentPrefill(foundFormItem)
+const releaseAt='2026-11-28T01:00:00.000Z'
+const releaseActor={role:'Security Head',accountId:'HEAD',name:'Test officer'}
+const releaseInput={itemId:foundFormItem.id,recipient:'Test claimant',location:'Security Office',remarks:'Fixture',confirmed:true,recoverLinked:false}
+const releaseFixture={items:[{...foundFormItem,matchedId:lostFormItem.id,claimant:'Test claimant',ownershipVerified:true,
+  verification:{idType:'Student ID',actorId:'HEAD',actorName:'Test officer',at:releaseAt}},
+{...lostFormItem,category:foundFormItem.category,matchedId:foundFormItem.id}],itemDocuments:[]}
+const handover=(state,input=releaseInput,actor=releaseActor)=>recordItemRelease(state,input,actor,releaseAt,'2026-11-28T09:00')
+assert.equal(handover(releaseFixture,{...releaseInput,confirmed:false}),releaseFixture)
+assert.equal(handover(releaseFixture,releaseInput,{...releaseActor,role:'Guard'}),releaseFixture)
+const released=handover(releaseFixture)
+assert.equal(released.items[0].status,'Returned')
+assert.equal(released.items[1].status,lostFormItem.status)
+assert.equal(released.itemDocuments[0].itemId,foundFormItem.id)
+assert.equal(released.itemDocuments[0].revision,1)
+assert.equal(released.itemDocuments[0].fields.itemLocation,foundFormItem.location)
+assert.equal(handover(released),released)
+assert.equal(handover(releaseFixture,{...releaseInput,recoverLinked:true}).items[1].status,'Returned')
 assert.equal(foundFields.foundLocation,foundFormItem.location)
-assert.equal(foundFields.finderName,undefined)
-assert.equal(foundFields.contact,undefined)
+assert.equal(foundFields.finderName,foundFormItem.reporter)
+assert.equal(foundFields.contact,foundFormItem.contact)
 assert.equal(foundFields.foundAt,undefined)
 assert.equal(itemDocumentPrefill({...foundFormItem,date:'2026-02-31',time:'25:00'}).reportedAt,undefined)
 const fromForm=intakeFromDocument('found',{

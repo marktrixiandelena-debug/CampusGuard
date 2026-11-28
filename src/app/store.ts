@@ -7,7 +7,7 @@ import type { GuardAccountChange, UserRole } from '../features/auth/auth-data'
 import { overlappingDrafts, validWeeklyPeriod } from '../features/personnel/weekly-draft'
 import type { WeeklyDraft } from '../features/personnel/weekly-draft'
 import type { CampusPost, DutyPostLinks } from '../features/personnel/deployment'
-import { itemDocumentPrefill, itemDocumentTemplate } from '../features/lost-found/item-documents'
+import { itemDocumentPrefill, itemDocumentTemplate, recordItemRelease } from '../features/lost-found/item-documents'
 import type { ItemDocument, NewItemDocument } from '../features/lost-found/item-documents'
 import { buildItemRecord } from '../features/lost-found/item-intake'
 import type { ItemIntake } from '../features/lost-found/item-intake'
@@ -37,6 +37,17 @@ export function useStoreValue(){
     return requestId
   }
   function logout(){dispatchAuth({type:'logout'})}
+  function confirmItemRelease(input:Parameters<typeof recordItemRelease>[1]){
+    if(currentUser?.role!=='Security Head')return false
+    const instant=new Date()
+    const {date,time}=campusDateTime(instant)
+    const apply=(state:{items:seed.Item[];itemDocuments:ItemDocument[]})=>
+      recordItemRelease(state,input,currentUser,instant.toISOString(),date+'T'+time)
+    const current={items,itemDocuments}
+    if(apply(current)===current)return false
+    setLostFound(apply)
+    return true
+  }
   function saveItemDocument(input:NewItemDocument){
     const item=items.find(record=>record.id===input.itemId)
     if(!item||!input.id||currentUser?.role!=='Security Head'||itemDocumentTemplate(item)!==input.template)return false
@@ -91,9 +102,8 @@ export function useStoreValue(){
     if(!affectedRosters)setRosterStates({})
     else if(affectedRosters.length)setRosterStates(old=>Object.fromEntries(Object.entries(old).filter(([key])=>!affectedRosters.includes(key))))
   }
-  return {currentUser,accounts:authState.accounts,authResult:authState.result,enterDemo,logout,manageGuardAccount,visits,visitorProfiles:visitorState.profiles,visitorResult:visitorState.result,checkInVisitor,checkOutVisitor,incidents,setIncidents,items,setItems,itemDocuments,saveItemDocument,createItemRecord,people,setPeople,assignments,setAssignments,weeklyDrafts,saveWeeklyDraft,posts,setPosts,dutyPostLinks,setDutyPostLinks,mapPhoto,setMapPhoto,rosterStates,setRosterStatus,activities,activity}
+  return {currentUser,accounts:authState.accounts,authResult:authState.result,enterDemo,logout,manageGuardAccount,visits,visitorProfiles:visitorState.profiles,visitorResult:visitorState.result,checkInVisitor,checkOutVisitor,incidents,setIncidents,items,setItems,itemDocuments,saveItemDocument,createItemRecord,confirmItemRelease,people,setPeople,assignments,setAssignments,weeklyDrafts,saveWeeklyDraft,posts,setPosts,dutyPostLinks,setDutyPostLinks,mapPhoto,setMapPhoto,rosterStates,setRosterStatus,activities,activity}
 }
 export const DemoContext=createContext<ReturnType<typeof useStoreValue>|null>(null)
 
 export function useDemo(){const value=useContext(DemoContext);if(!value)throw new Error('DemoProvider missing');return value}
-
