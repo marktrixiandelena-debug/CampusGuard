@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import './lost-found-documents.css'
 
-// shortcut: sample fields and A4 sizing are provisional until the original UNC forms are verified.
+// shortcut: sample fields and Letter sizing are provisional until the original UNC forms are verified.
 type ReportFields = {
   referenceNumber: string
   reportedAt: string

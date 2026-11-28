@@ -1,7 +1,7 @@
 .lf-document-sheet{
   box-sizing:border-box;
-  width:min(210mm,100%);
-  min-height:297mm;
+  width:min(8.5in,100%);
+  min-height:11in;
   margin-inline:auto;
   padding:15mm;
   background:#fff;
@@ -50,7 +50,7 @@
   font-size:10pt;
 }
 @page lost-found-document{
-  size:A4 portrait;
+  size:Letter portrait;
   margin:15mm;
 }
 @media print{
@@ -65,7 +65,7 @@
   .lf-document-field dt{break-after:avoid}
   .lf-document-field dd{orphans:2;widows:2}
 }
-/* A4 is provisional pending confirmation of the original paper size. */
+/* Letter is provisional pending confirmation of the original paper size. */
 .lf-unc-sheet{color:#000;font:10pt/1.25 Arial,sans-serif}
 .lf-unc-header{display:grid;grid-template-columns:18% 55% 27%;border:1px solid;text-align:center;min-height:30mm}
 .lf-unc-header>div{align-content:center;padding:4mm 2mm;align-self:center}
@@ -80,7 +80,7 @@
 .lf-unc-line dd{display:flex;flex-direction:column;justify-content:flex-end;min-height:8mm;margin:0;border-bottom:1px solid;white-space:pre-wrap;overflow-wrap:anywhere}
 .lf-unc-line dt{break-before:avoid}
 .lf-unc-event{display:grid;grid-template-columns:minmax(0,1fr) 23mm 15mm;align-items:end}
-.lf-unc-description dd{display:block;min-height:13.5mm;line-height:4.5mm;background:repeating-linear-gradient(to bottom,transparent 0 4.4mm,#000 4.4mm 4.5mm);print-color-adjust:exact}
+.lf-unc-description dd{display:block;align-content:end;min-height:13.5mm;line-height:4.5mm;background:repeating-linear-gradient(to bottom,transparent 0 4.4mm,#000 4.4mm 4.5mm);print-color-adjust:exact}
 .lf-unc-signature{margin-top:16mm;padding-top:1mm;border-top:1px solid;break-inside:avoid}
 .lf-unc-footer{display:grid;grid-template-columns:1fr 1fr 1fr;gap:3mm;margin-top:38mm;break-inside:avoid}
 .lf-unc-footer span:nth-child(2){text-align:center}

@@ -6,7 +6,7 @@ import { incidents as fixtureIncidents, visits as fixtureVisits } from '../src/d
 import { campusDateTime } from '../src/features/visitors/visitor-data.ts'
 import { upcomingDutyPeriod, weeklyDuties } from '../src/features/personnel/weekly-duty-template.ts'
 import { dutyResponsibility, weeklyDutyGroups } from '../src/features/personnel/weekly-duty-groups.ts'
-import { formatReportDate, shiftReportDate } from '../src/features/reporting/reporting.ts'
+import { formatReportDate } from '../src/features/reporting/reporting.ts'
 const currentVisitorDate=campusDateTime().date
 const currentVisits=fixtureVisits.filter(v=>v.date===currentVisitorDate)
 const todayEntries=currentVisits.filter(v=>v.outcome==='Entered').length
@@ -50,7 +50,7 @@ try {
     return r.result.value
   }
   const setControl = async (selector,value) => {
-    await evaluate(`(()=>{const input=document.querySelector(${JSON.stringify(selector)});const prototype=input instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+    await evaluate(`(()=>{const input=document.querySelector(${JSON.stringify(selector)});const prototype=input instanceof HTMLSelectElement?HTMLSelectElement.prototype:input instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))})()`)
     await pause(100)
   }
   const assertRecordCount=async(count,message)=>{
@@ -93,18 +93,14 @@ try {
   const waitForLost=async expression=>{for(let attempt=0;attempt<50;attempt++){if(await evaluate(expression))return;await pause(50)}assert.fail('Timed out waiting for: '+expression)}
   const openQuickItem=async()=>{
     await evaluate('document.querySelector(".page-heading button").click()')
-    await evaluate('document.querySelector(".lf-template-choices button").click()')
   }
   const chooseItemPhoto=async (name,contents,type)=>evaluate(`(()=>{
-    const input=document.querySelector('dialog input[type=file]:not([capture])'),files=new DataTransfer()
+    const input=document.querySelector('.lf-record-workspace input[type=file]:not([capture])'),files=new DataTransfer()
     files.items.add(new File([${JSON.stringify(contents)}],${JSON.stringify(name)},{type:${JSON.stringify(type)}}))
-    input.files=files.files
-    input.dispatchEvent(new Event('change',{bubbles:true}))
+    input.closest(".photo-attachment-drop").dispatchEvent(new DragEvent("drop",{bubbles:true,cancelable:true,dataTransfer:files}))
   })()`)
   const campusToday=campusDateTime().date
-  const historicalDate=shiftReportDate(campusToday,-30)
-  const tomorrow=shiftReportDate(campusToday,1)
-  for(const [type,date,width] of [['Found',campusToday,375],['Lost',historicalDate,768]]){
+  for(const [type,width] of [['Found',375],['Lost',768]]){
     await command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<768})
     const itemName='Intake regression '+type
     await evaluate(`history.replaceState({},'',${JSON.stringify('/lost-found?period=All&search='+encodeURIComponent(itemName))});dispatchEvent(new PopStateEvent('popstate'))`)
@@ -112,15 +108,15 @@ try {
     const recordCount=()=>evaluate('document.querySelectorAll(".desktop-records tr[data-record-id]").length')
     assert.equal(await recordCount(),0)
     await openQuickItem()
-    assert.deepEqual(await evaluate('(()=>{const date=document.querySelector("dialog [name=date]");return [date.value,date.max]})()'),[campusToday,campusToday])
+    assert.deepEqual(await evaluate('(()=>{const date=document.querySelector(".lf-record-workspace [name=date]");return [date.value,date.readOnly,document.querySelector("#lf-record-form [name=time]").readOnly]})()'),[campusToday,true,true])
     await evaluate(`(()=>{
-      const form=document.querySelector('dialog form')
+      const form=document.querySelector('#lf-record-form')
       window.intakeEvents={invalid:0,submit:0}
       form.addEventListener('invalid',()=>window.intakeEvents.invalid++,true)
       form.addEventListener('submit',()=>window.intakeEvents.submit++)
     })()`)
     const toggleType=async (value,keyboard=false)=>{
-      const selector=JSON.stringify('dialog [data-option="'+value+'"]')
+      const selector=JSON.stringify('.lf-record-workspace [data-option="'+value+'"]')
       if(keyboard){
         await evaluate(`document.querySelector(${selector}).focus()`)
         assert.equal(await evaluate(`document.activeElement===document.querySelector(${selector})`),true)
@@ -134,53 +130,113 @@ try {
     const otherType=type==='Found'?'Lost':'Found'
     await toggleType(otherType)
     await toggleType(type,true)
-    const sharedFields={name:itemName,category:'Personal Items',date,time:'10:30',description:'Fictional intake regression record',reporterType:'Guard',reporter:'Test Reporter',contact:'09170000000'}
+    const sharedFields={name:itemName,category:'Personal Items',description:'Fictional intake regression record',reporterType:'Guard',reporter:'Test Reporter',contact:'09170000000'}
     await evaluate(`(()=>{
-      const form=document.querySelector('dialog form')
+      const form=document.querySelector('#lf-record-form')
       for(const [name,value] of Object.entries(${JSON.stringify(sharedFields)}))form.elements.namedItem(name).value=value
       form.elements.namedItem('location').value='Initial location'
     })()`)
     await chooseItemPhoto('intake.svg','<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>','image/svg+xml')
-    await waitForLost('!!document.querySelector("dialog .upload-preview")')
-    const preview=await evaluate('document.querySelector("dialog .upload-preview").src')
+    await waitForLost('!!document.querySelector(".lf-record-workspace .upload-preview")')
+    const preview=await evaluate('document.querySelector(".lf-record-workspace .upload-preview").src')
     for(const [nextType,keyboard] of [[otherType,false],[type,true]]){
       await toggleType(nextType,keyboard)
       const draft=await evaluate(`(()=>{
-        const form=document.querySelector('dialog form'),location=form.elements.namedItem('location')
+        const form=document.querySelector('#lf-record-form'),location=form.elements.namedItem('location')
         return {fields:Object.fromEntries(new FormData(form)),label:location.labels[0].textContent,photo:form.querySelector('.upload-preview').src}
       })()`)
-      assert.deepEqual(draft.fields,{...sharedFields,location:''},'Shared fields survive while the previous type’s location is cleared')
+      assert.deepEqual({...draft.fields,date:undefined,time:undefined},{...sharedFields,date:undefined,time:undefined,location:nextType===otherType?'Initial location':'Confirmed location',brandModelColor:'',eventAt:'',academicDetails:''},'Shared fields survive while the previous type’s location is cleared')
       assert.equal(draft.label,nextType==='Found'?'Found at *':'Last seen at *')
       assert.equal(draft.photo,preview)
-      await setControl('dialog [name=location]','Confirmed location')
-    }
-    if(type==='Found'){
-      await setControl('dialog [name=date]',tomorrow)
-      await evaluate('document.querySelector("dialog button[type=submit]").click()')
-      assert.equal(await evaluate('document.querySelector("dialog [name=date]").validity.rangeOverflow'),true)
-      assert.deepEqual(await evaluate('window.intakeEvents'),{invalid:1,submit:0},'Tomorrow is blocked by native validation')
-      assert.equal(await recordCount(),0)
-      await setControl('dialog [name=date]',date)
+      await setControl('.lf-record-workspace [name=location]','Confirmed location')
     }
     for(const checkWidth of [width,1440]){
       await command('Emulation.setDeviceMetricsOverride',{width:checkWidth,height:900,deviceScaleFactor:1,mobile:checkWidth<768})
       assert.ok(await evaluate(`(()=>{
-        const dialog=document.querySelector('dialog'),save=dialog.querySelector('button[type=submit]')
+        const dialog=document.querySelector('.lf-record-workspace'),save=dialog.querySelector('button[type=submit]')
         save.scrollIntoView({block:'center'})
         const bounds=dialog.getBoundingClientRect(),target=save.getBoundingClientRect()
         return bounds.left>=0&&bounds.right<=innerWidth+1&&dialog.scrollWidth<=dialog.clientWidth&&document.elementFromPoint(target.x+target.width/2,target.y+target.height/2)===save
       })()`),'Record Item fits and Save Record is reachable at '+checkWidth+'px')
     }
-    await evaluate('document.querySelector("dialog button[type=submit]").click()')
+    const beforeSave=campusDateTime()
+    await evaluate('document.querySelector(".lf-record-actions .primary").click()')
     assert.equal(await evaluate('!!document.querySelector("dialog[open]")'),false)
     assert.equal(await evaluate('window.intakeEvents.submit'),1)
     assert.equal(await recordCount(),1)
     const cells=await evaluate('Array.from(document.querySelector(".desktop-records tr[data-record-id]").cells,cell=>cell.textContent)')
-    assert.deepEqual(cells.slice(0,4),[itemName,sharedFields.category,'Confirmed location',formatReportDate(date)+' · '+sharedFields.time])
+    assert.deepEqual(cells.slice(0,3),[itemName,sharedFields.category,'Confirmed location'])
+    assert.ok([beforeSave,campusDateTime()].some(({date,time})=>cells[3]===formatReportDate(date)+' \u00b7 '+time))
     assert.equal(cells[4],type+'By Guard')
     assert.equal(cells[5],type==='Found'?'Unclaimed':'Reported Lost')
   }
-  console.log('PASS: Lost & Found campus-date validation, both type switches, draft and photo retention, explicit saves, and responsive intake.')
+  console.log('PASS: Lost & Found automatic Manila timestamps, both type switches, draft and photo retention, explicit saves, and responsive intake.')
+  await openQuickItem()
+  await evaluate(`(()=>{
+    const media=navigator.mediaDevices
+    window.originalCamera=media.getUserMedia
+    window.cameraMode='denied'
+    window.cameraTracks=[]
+    media.getUserMedia=async()=>{
+      if(window.cameraMode==='denied')throw new DOMException('Denied','NotAllowedError')
+      if(window.cameraMode==='missing')throw new DOMException('Missing','NotFoundError')
+      const canvas=document.createElement('canvas')
+      canvas.width=80;canvas.height=60
+      const context=canvas.getContext('2d')
+      context.fillRect(0,0,80,60)
+      const stream=canvas.captureStream(0)
+      const track=stream.getVideoTracks()[0]
+      window.cameraTracks.push(track)
+      setTimeout(()=>{context.fillRect(0,0,80,60);track.requestFrame()},100)
+      if(window.cameraMode==='pending')await new Promise(resolve=>{window.finishCamera=resolve})
+      return stream
+    }
+  })()`)
+  const cameraClick=label=>evaluate('Array.from(document.querySelectorAll(".photo-attachment button")).find(button=>button.textContent.trim()==='+JSON.stringify(label)+').click()')
+  for(const [mode,message] of [['denied','permission was denied'],['missing','camera is unavailable']]){
+    await evaluate('window.cameraMode='+JSON.stringify(mode))
+    await cameraClick('Take Photo')
+    await waitForLost('document.querySelector(".photo-camera [role=alert]")?.textContent.includes('+JSON.stringify(message)+')')
+    assert.ok(await evaluate('Array.from(document.querySelectorAll(".photo-camera button")).some(button=>button.textContent==="Upload Photo")'))
+    await cameraClick('Cancel')
+  }
+  await evaluate('window.cameraMode="live"')
+  const waitForCapture=()=>waitForLost('Array.from(document.querySelectorAll(".photo-camera button")).some(button=>button.textContent==="Capture"&&!button.disabled)')
+  await cameraClick('Take Photo')
+  await waitForCapture()
+  await cameraClick('Capture')
+  await waitForLost('!!document.querySelector(".photo-camera img")&&window.cameraTracks[0].readyState==="ended"')
+  await cameraClick('Retake')
+  await waitForCapture()
+  await cameraClick('Capture')
+  await waitForLost('!!document.querySelector(".photo-camera img")')
+  await cameraClick('Use Photo')
+  await waitForLost('document.querySelector(".photo-attachment .upload-preview")?.src.startsWith("data:image/jpeg")')
+  assert.ok(await evaluate('Array.from(document.querySelectorAll(".photo-attachment button")).some(button=>button.getAttribute("aria-label")==="Replace Photo")'))
+  await cameraClick('Remove Photo')
+  assert.ok(await evaluate('!document.querySelector(".photo-attachment .upload-preview")'))
+  await evaluate('window.cameraMode="pending"')
+  await cameraClick('Take Photo')
+  await waitForLost('typeof window.finishCamera==="function"')
+  await cameraClick('Cancel')
+  await evaluate('window.finishCamera()')
+  await waitForLost('window.cameraTracks.every(track=>track.readyState==="ended")')
+  await evaluate('window.cameraMode="live"')
+  await cameraClick('Take Photo')
+  await waitForCapture()
+  await command('Emulation.setDeviceMetricsOverride',{width:375,height:900,deviceScaleFactor:1,mobile:true})
+  await evaluate('document.querySelector(".lf-record-workspace .page-heading button").click()')
+  await evaluate('document.querySelector(".lf-record-tabs [data-option=Preview]").click()')
+  await waitForLost('!document.querySelector(".photo-camera")&&window.cameraTracks.every(track=>track.readyState==="ended")')
+  await evaluate('document.querySelector(".lf-record-tabs [data-option=Editor]").click()')
+  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false})
+  await cameraClick('Take Photo')
+  await waitForCapture()
+  await evaluate('document.querySelector(".lf-record-actions button").click()')
+  await waitForLost('!document.querySelector("#lf-record-form")&&window.cameraTracks.every(track=>track.readyState==="ended")')
+  await evaluate('navigator.mediaDevices.getUserMedia=window.originalCamera')
+  console.log('PASS: camera permission and device fallback, capture, retake, preview, remove, and late-stream cancellation.')
+
   await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false})
   await openPage({url:new URL('/lost-found',baseUrl).href})
   const lostRecord=async(id,grid=false)=>{
@@ -200,11 +256,11 @@ try {
   for(const [name,imageWidth,imageHeight] of [['Tall',400,1800],['Wide',1800,400],['Square',600,600],['Broken',0,0]]){
     await openQuickItem()
     const fields={name:'Lost photo '+name,category:'Personal Items',location:'Library',time:'10:30',description:name==='Tall'?'Fictional description with identifying details. '.repeat(45):'Fictional item for photo regression checks.',reporter:'Test Reporter'}
-    await evaluate(`(()=>{const form=document.querySelector('dialog form');for(const [name,value] of Object.entries(${JSON.stringify(fields)}))form.elements.namedItem(name).value=value})()`)
+    await evaluate(`(()=>{const form=document.querySelector('#lf-record-form');for(const [name,value] of Object.entries(${JSON.stringify(fields)}))form.elements.namedItem(name).value=value})()`)
     const svg=imageWidth?`<svg xmlns="http://www.w3.org/2000/svg" width="${imageWidth}" height="${imageHeight}"><rect width="100%" height="100%" fill="#243f61"/></svg>`:'Invalid image bytes'
     await chooseItemPhoto(name+(imageWidth?'.svg':'.png'),svg,imageWidth?'image/svg+xml':'image/png')
-    await waitForLost('!!document.querySelector("dialog .upload-preview")')
-    await evaluate('document.querySelector("dialog form").requestSubmit()')
+    await waitForLost('!!document.querySelector(".lf-record-workspace .upload-preview")')
+    await evaluate('document.querySelector("#lf-record-form").requestSubmit()')
     await evaluate('history.replaceState({},"",'+JSON.stringify('/lost-found?search='+encodeURIComponent(fields.name))+');dispatchEvent(new PopStateEvent("popstate"))')
     await waitForLost('document.querySelector(".desktop-records tr[data-record-id]")?.textContent.includes('+JSON.stringify(fields.name)+')')
     const id=await evaluate('document.querySelector(".desktop-records tr[data-record-id]").dataset.recordId')
@@ -460,7 +516,6 @@ try {
       await evaluate(`[...document.querySelectorAll(".lf-workspace-tabs a")].find(link=>link.textContent===${JSON.stringify(name)}).click()`)
       await waitForLost(name==='Documents'?'!!document.querySelector(".lf-document-table")':'!!document.querySelector(".record-table-headers,.lost-found-grid")')
     }
-    const input=(name,value)=>setControl(editor+' [name='+name+']',value)
     const multiline=(name,value)=>evaluate(`(()=>{
       const target=document.querySelector('${editor} textarea[name=${name}]')
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(target,${JSON.stringify(value)})
@@ -479,14 +534,32 @@ try {
     await tab('Item Records')
     assert.equal(await evaluate('new URLSearchParams(location.search).get("search")'),itemQuery)
     await click('+ Record Item','.page-heading')
-    await click('Record with Form','.lf-template-choices')
-    await click('Reported Lost Form','.lf-template-choices')
+    await click('Show Preview','.lf-record-workspace')
+    await click('Save & Prepare Form','.lf-record-actions')
+    assert.ok(await evaluate('!!document.querySelector("#lf-record-form :invalid")'))
+    async function fillIntake(name,place,reporter){
+      for(const [field,value] of Object.entries({name,location:place,reporter,category:'Personal Items',reporterType:'Staff',description:'First line\nSecond line'}))await setControl('#lf-record-form [name='+field+']',value)
+      assert.ok(await evaluate('document.querySelector(".lf-record-paper").textContent.includes("First line")'))
+    }
+    await fillIntake('Form intake lost','Library','Sample reporter')
+    const descriptionBounds=()=>evaluate('(()=>{const field=document.querySelector(".lf-record-paper .lf-unc-description dd"),range=document.createRange();range.selectNodeContents(field);const text=range.getBoundingClientRect(),box=field.getBoundingClientRect();return {top:text.top-box.top,bottom:box.bottom-text.bottom}})()')
+    const multilineBounds=await descriptionBounds()
+    await setControl('#lf-record-form [name=description]','First line')
+    const singleBounds=await descriptionBounds()
+    assert.ok(singleBounds.top>multilineBounds.top+2&&Math.abs(singleBounds.bottom-multilineBounds.bottom)<1,'Description grows upward from the bottom writing line')
+    await setControl('#lf-record-form [name=description]','First line\nSecond line')
+    for(const width of [375,768,1440]){
+      await command('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<768})
+      if(width===375)await click('Preview','.lf-record-tabs')
+      await pause(180)
+      assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth&&document.querySelector(".lf-record-preview").getBoundingClientRect().width>0'))
+      await writeFile('.verification/lf-record-'+width+'.png',Buffer.from((await command('Page.captureScreenshot',{format:'png'})).data,'base64'))
+      if(width===375)await click('Editor','.lf-record-tabs')
+      assert.equal(await evaluate('document.querySelector("#lf-record-form [name=name]").value'),'Form intake lost')
+    }
+    await evaluate('(()=>{const save=document.querySelector(".lf-record-actions [value=prepare]");save.click();save.click()})()')
     await waitForLost('!!document.querySelector("dialog.lf-document-editor")')
-    await click('Save item and document',editor+' footer')
-    assert.ok(await evaluate('!!document.querySelector("dialog.lf-document-editor form :invalid")'))
-    for(const [name,value] of Object.entries({itemName:'Form intake lost',lastKnownLocation:'Library',reporterName:'Sample reporter',reportedAt:historicalDate+'T10:10',category:'Personal Items',reporterType:'Staff'}))await input(name,value)
-    await multiline('itemDescription','First line\nSecond line')
-    assert.ok(await evaluate('document.querySelector(".lf-editor-paper").textContent.includes("First line\\nSecond line")'))
+    const lostId=await evaluate('document.querySelector(".lf-editor-fields [name=referenceNumber]").value')
     await click('Fit to width',editor)
     const zoom=await evaluate('parseInt(document.querySelector(".lf-editor-zoom output").textContent)')
     await evaluate('document.querySelector(\'.lf-editor-zoom [aria-label="Zoom in"]\').click()')
@@ -494,17 +567,17 @@ try {
     await click('Expand preview',editor)
     assert.ok(await evaluate('document.querySelector(".lf-editor-layout").dataset.expanded==="true"'))
     await click('Exit expanded preview',editor)
-    const lostId=await evaluate('document.querySelector(".lf-editor-fields [name=referenceNumber]").value')
-    await evaluate('(()=>{const button=document.querySelector("dialog.lf-document-editor footer .primary");button.click();button.click()})()')
-    await waitForLost('!document.querySelector("dialog.lf-document-editor")')
+    await closeEditor('Close')
     await tab('Documents')
     assert.equal(await count(),1)
-    assert.ok(await evaluate(`document.querySelector('.lf-document-table tbody').textContent.includes(${JSON.stringify(lostId)})`))
+    assert.ok(await evaluate('document.querySelector(".lf-document-table tbody").textContent.includes('+JSON.stringify(lostId)+')'))
     await click('New item','.lf-template-list [data-template=found]')
+    await waitForLost('!!document.querySelector(".lf-record-paper .lf-unc-found")')
+    await fillIntake('Form intake found','Office','Recorded reporter')
+    await click('Save & Prepare Form','.lf-record-actions')
     await waitForLost('!!document.querySelector("dialog.lf-document-editor")')
-    for(const [name,value] of Object.entries({itemName:'Form intake found',foundLocation:'Office',recordReporter:'Recorded reporter',reportedAt:campusToday+'T11:30',category:'Personal Items',reporterType:'Guard'}))await input(name,value)
-    await multiline('itemDescription','Found sample')
-    await closeEditor('Save item and document')
+    await closeEditor('Close')
+    await tab('Documents')
     assert.equal(await count(),2)
     await setControl('select[aria-label="Document type"]','Reported Found Form')
     assert.equal(await count(),1)
@@ -525,7 +598,7 @@ try {
     const pdf=Buffer.from((await command('Page.printToPDF',{preferCSSPageSize:true,displayHeaderFooter:false})).data,'base64')
     const boxes=[...pdf.toString('latin1').matchAll(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/g)]
     assert.equal(boxes.length,1)
-    assert.ok(Math.abs(Number(boxes[0][1])-595.28)<1&&Math.abs(Number(boxes[0][2])-841.89)<1)
+    assert.ok(Math.abs(Number(boxes[0][1])-612)<1&&Math.abs(Number(boxes[0][2])-792)<1)
     await command('Emulation.setEmulatedMedia',{media:'screen'})
     await closeEditor('Close')
     await click(lostId,'.lf-document-table tbody')
@@ -568,7 +641,7 @@ try {
     }
     await tab('Item Records')
   }
-  console.log('PASS: document tabs, guarded Turn-over preview, atomic intake, item links, filters, direct A4 printing, and responsive layouts.')
+  console.log('PASS: document tabs, guarded Turn-over preview, atomic intake, item links, filters, direct Letter printing, and responsive layouts.')
 
   {
     const editor='dialog.lf-document-editor'
@@ -1072,12 +1145,13 @@ try {
     const startedAt=await evaluate('new Date().toISOString()')
     await evaluate(`Array.from(document.querySelectorAll('.dashboard-quick-actions a')).find(link=>link.querySelector('strong').textContent===${JSON.stringify(label)}).click()`)
     if(label.startsWith('Record')){
-      assert.ok(await evaluate('!!document.querySelector("dialog[open] form")'))
+      const intakeSelector=label==='Record an incident'?'dialog[open] form':'#lf-record-form'
+      assert.ok(await evaluate('!!document.querySelector('+JSON.stringify(intakeSelector)+')'))
       assert.equal(await evaluate('new URLSearchParams(location.search).has("action")'),false)
       if(label==='Record an incident')await assertCampusOccurrence(startedAt)
-      await evaluate('document.querySelector("dialog .dialog-heading button").click()')
+      await evaluate(label==='Record an incident'?'document.querySelector("dialog .dialog-heading button").click()':'document.querySelector(".lf-record-actions button").click()')
       await pause(100)
-      assert.equal(await evaluate('!!document.querySelector("dialog")'),false,'Closing the quick-action form does not reopen it')
+      assert.equal(await evaluate('!!document.querySelector("dialog,#lf-record-form")'),false,'Closing the quick-action form does not reopen it')
     }else if(label==='Prepare daily report'){
       for(let i=0;i<50;i++){if(await evaluate('document.querySelector("h1")?.textContent === "Security Reports"'))break;await pause(100)}
       assert.equal(await evaluate('document.querySelector(".report-config input[type=date]").value'),'2026-10-19')
@@ -1118,7 +1192,7 @@ try {
   await setControl('select[aria-label="Records per page"]','50')
   assert.equal(await evaluate('document.querySelectorAll("tbody tr[data-record-id]").length'),34)
   await openQuickItem()
-  await evaluate(`(()=>{const f=document.querySelector('dialog form');for(const [name,value] of Object.entries({name:'Smoke Test Umbrella',category:'Personal Items',location:'Library',time:'10:30',description:'Fictional smoke test record',reporter:'Test Visitor'})){f.elements.namedItem(name).value=value}f.requestSubmit()})()`)
+  await evaluate(`(()=>{const f=document.querySelector('#lf-record-form');for(const [name,value] of Object.entries({name:'Smoke Test Umbrella',category:'Personal Items',location:'Library',time:'10:30',description:'Fictional smoke test record',reporter:'Test Visitor'})){f.elements.namedItem(name).value=value}f.requestSubmit()})()`)
   assert.equal(await evaluate('!!document.querySelector("dialog")'),false)
   assert.equal(await evaluate('document.querySelectorAll("tbody tr[data-record-id]").length'),35)
   await evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Grid').click()`)
@@ -1146,10 +1220,16 @@ try {
   }
   await evaluate('document.querySelector(".page-heading button").click()')
   assert.equal(await evaluate('document.querySelector("dialog input[name=status]:checked").value'),'Active')
+  for(const width of [375,1440]){
+    await command('Emulation.setDeviceMetricsOverride',{width,height:700,deviceScaleFactor:1,mobile:width===375})
+    await pause(120)
+    assert.ok(await evaluate('(()=>{const modal=document.querySelector("dialog"),form=modal.querySelector(".personnel-register-new"),footer=form.querySelector("footer"),avatar=form.querySelector(".photo-attachment-avatar"),save=footer.querySelector("[type=submit]"),button=save.getBoundingClientRect();return form.querySelector("h3").textContent==="Personal Information"&&footer.textContent.includes("Personnel ID is generated on save.")&&getComputedStyle(footer).position==="sticky"&&avatar.offsetWidth===avatar.offsetHeight&&button.bottom<=innerHeight&&modal.scrollWidth<=modal.clientWidth})()'))
+  }
+  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false})
+
   await evaluate('window.personnelPicker="";for(const input of document.querySelectorAll("dialog input[type=file]"))input.addEventListener("click",e=>{e.preventDefault();window.personnelPicker=input.getAttribute("capture")||"picker"})')
-  await personnelPhotoButton('Take Photo')
-  assert.equal(await evaluate('window.personnelPicker'),'environment')
-  await personnelPhotoButton('Choose Photo')
+  assert.ok(await evaluate('!document.querySelector("dialog input[capture]")'))
+  await personnelPhotoButton('Upload Photo')
   assert.equal(await evaluate('window.personnelPicker'),'picker')
   await evaluate(`(()=>{const f=document.querySelector('dialog form');f.elements.namedItem('name').value='Sample Guard';f.elements.namedItem('contact').value='0917 555 0123';f.requestSubmit()})()`)
   assert.equal(await evaluate('document.querySelectorAll("tbody tr[data-record-id]").length'),9)
@@ -1164,7 +1244,7 @@ try {
   assert.ok(await evaluate('!document.querySelector("#personnel-panel-Activity").hidden&&document.querySelector("#personnel-panel-Activity").textContent.includes("No linked activity")'))
   await evaluate('document.querySelector("dialog footer .outline").click()')
   await evaluate('document.querySelector(".page-heading button").click()')
-  await personnelPhoto('dialog input[capture]',portrait)
+  await personnelPhoto('dialog input[type=file]:not([capture])',portrait)
   await waitForLost('!!document.querySelector(".personnel-photo-preview")')
   await evaluate('document.querySelector("dialog input[name=name]").value="Photo Test Guard";document.querySelector("dialog form").requestSubmit()')
   await evaluate('document.querySelector("button[aria-label=\'View profile for Photo Test Guard\']").click()')

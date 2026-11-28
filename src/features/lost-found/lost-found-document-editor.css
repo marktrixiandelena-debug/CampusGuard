@@ -39,7 +39,7 @@ dialog.lf-document-editor[open]{
 .lf-editor-zoom output{font-size:12px;min-width:4ch;text-align:center;font-variant-numeric:tabular-nums}
 .lf-editor-viewport{flex:1;min-height:0;overflow:auto;background:var(--page-bg);border:1px solid var(--border)}
 .lf-editor-viewport:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
-.lf-editor-paper{width:210mm;margin-inline:auto;box-shadow:var(--shadow-panel)}
+.lf-editor-paper{width:8.5in;margin-inline:auto;box-shadow:var(--shadow-panel)}
 .lf-document-editor .lf-editor-footer{margin:0;padding:8px 0 0;gap:6px;justify-content:flex-end}
 .lf-editor-view-switch,.lf-editor-print-root{display:none}
 @media(max-width:900px){

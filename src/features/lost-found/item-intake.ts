@@ -18,13 +18,3 @@ export function buildItemRecord(id:string,input:ItemIntake,today:string):Item|un
   return {...input,id,name,description,location,reporter,contact:input.contact.trim(),
     status:input.type==='Found'?'Unclaimed':'Reported Lost',history:['Sample record created at the Security Office.']}
 }
-
-export function intakeFromDocument(template:'lost'|'found',values:Record<string,string>,photo?:string):ItemIntake{
-  const found=template==='found'
-  const [date='',time='']=(values.reportedAt??'').split('T')
-  return {type:found?'Found':'Lost',date,time,photo,name:values.itemName??'',description:values.itemDescription??'',
-    category:values.category??'',reporterType:values.reporterType??'',
-    location:(found?values.foundLocation:values.lastKnownLocation)??'',
-    reporter:(found?values.recordReporter:values.reporterName)??'',
-    contact:(found?values.recordContact:values.contact)??''}
-}

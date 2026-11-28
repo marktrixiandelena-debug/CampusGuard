@@ -1,9 +1,10 @@
+import { PhotoAttachment } from '../../shared/ui/PhotoAttachment'
 import { ResponsiveRecords } from '../../shared/ui/ResponsiveRecords'
 import { SortHeading, RecordPagination, RecordEmpty } from '../../shared/ui/RecordTableTools'
 import { useRecordPage, compareLogbookRecords } from '../../shared/hooks/useRecordPage'
 import { useSummaryHref } from '../../shared/hooks/useSummaryHref'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { CalendarClock, CircleCheck, MapPin, UserRound } from 'lucide-react'
+import { CalendarClock, CircleCheck, MapPin } from 'lucide-react'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
 import type { FormEvent, ReactNode } from 'react'
 import { useDemo } from '../../app/store'
@@ -54,7 +55,7 @@ function PersonnelFields({profile,people,photo}:{profile?:Person;people:Person[]
   const [name,setName]=useState(profile?.name??'')
   const matches=normalizedName(name)?people.filter(person=>person.id!==profile?.id&&normalizedName(person.name)===normalizedName(name)):[]
   return <>
-    <section className="personnel-dialog-section"><h3>Personnel Information</h3>
+    <section className="personnel-dialog-section"><h3>{profile?'Personnel Information':'Personal Information'}</h3>
       {photo}
       {profile&&<Field label="Personnel ID"><input value={profile.id} readOnly/></Field>}
       <Field label="Full name *"><input name="name" required pattern=".*\S.*" defaultValue={profile?.name} onInput={event=>setName(event.currentTarget.value)} placeholder="Enter full name" aria-describedby={matches.length?'personnel-name-warning':undefined}/></Field>
@@ -96,7 +97,7 @@ export default function Personnel(){
   const mutationPending=useRef(false)
   const [photoMode,setPhotoMode]=useState<'edit'|'full'|null>(null)
   const [photoLoading,setPhotoLoading]=useState(false),[photoError,setPhotoError]=useState(''),[failedPhoto,setFailedPhoto]=useState('')
-  const cameraInput=useRef<HTMLInputElement>(null),pickerInput=useRef<HTMLInputElement>(null),photoRead=useRef(0)
+  const photoRead=useRef(0)
   const photoHeading=useRef<HTMLHeadingElement>(null),profileHeading=useRef<HTMLHeadingElement>(null)
   const editButton=useRef<HTMLButtonElement>(null),viewPhotoButton=useRef<HTMLButtonElement>(null)
   const previousPhotoMode=useRef(photoMode)
@@ -157,10 +158,7 @@ export default function Personnel(){
     setPhotoLoading(false)
     setPhotoError('')
   }
-  function selectPersonnelPhoto(input:HTMLInputElement){
-    const file=input.files?.[0]
-    input.value=''
-    if(!file)return
+  function selectPersonnelPhoto(file:File){
     const request=++photoRead.current
     setPhotoLoading(false)
     setPhotoError('')
@@ -248,21 +246,7 @@ export default function Personnel(){
     setConfirmation(null)
     requestAnimationFrame(()=>profileHeading.current?.focus())
   }
-  const photoControls=<div className="personnel-photo-controls">
-    {photo&&photo!==failedPhoto?<img src={photo} alt="Selected personnel photo" className="personnel-photo-preview" onError={()=>setFailedPhoto(photo)}/>:<div className="personnel-photo-placeholder"><UserRound size={22} aria-hidden="true"/>No photo</div>}
-    <div>
-    <p className="muted">Optional personnel photo. Images up to 5 MB.</p>
-    <div className="personnel-photo-actions">
-      <button type="button" className="outline" onClick={()=>cameraInput.current?.click()}>Take Photo</button>
-      <button type="button" className="outline" onClick={()=>pickerInput.current?.click()}>Choose Photo</button>
-      {(photo||photoLoading)&&<button type="button" className="text-button" onClick={()=>resetPhoto()}>Remove Photo</button>}
-    </div>
-    <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={event=>selectPersonnelPhoto(event.currentTarget)}/>
-    <input ref={pickerInput} type="file" accept="image/*" hidden onChange={event=>selectPersonnelPhoto(event.currentTarget)}/>
-    {photoLoading&&<p role="status" className="muted">Loading photo...</p>}
-    {photoError&&<p role="alert" className="error-text">{photoError}</p>}
-    </div>
-  </div>
+  const photoControls=<PhotoAttachment compact label="Personnel Photo" loading={photoLoading} error={photoError} onSelect={selectPersonnelPhoto} photo={photo===failedPhoto?undefined:photo} onRemove={()=>resetPhoto()} onPreviewError={()=>setFailedPhoto(photo??'')} previewClass="personnel-photo-preview"/>
   const hasPortrait=!!person?.photo&&person.photo!==failedPhoto
   if(route===dailyAssignmentsPath||(weeklyRecords&&['date','start','end'].some(key=>params.has(key)))){
     const next=new URLSearchParams(params)
@@ -301,11 +285,14 @@ export default function Personnel(){
   <RecordPagination {...directoryPage} total={rows.length} change={directoryFilter}/></Panel>}
   {mode==='activity-history'&&<PersonnelActivityHistory/>}
   {stage&&<Modal key={stage} title={stage==='register'?'Register Personnel':profileEditing?'Edit Personnel Profile':'Personnel Profile'} close={close} onDismissRequest={profileEditing?requestProfileDismiss:undefined} subtitle={stage==='register'?'Add a new member to the security personnel directory.':undefined}>{dismiss=><>
-  {stage==='register'&&<form className="personnel-register" onSubmit={register}>
-    <p className="muted">Personnel ID is generated on save.</p>
+  {stage==='register'&&<form className="personnel-register personnel-register-new" onSubmit={register}>
     <PersonnelFields people={db.people} photo={photoControls}/>
     {error&&<p role="alert" className="error-text">{error}</p>}
-    <Footer close={dismiss}><button type="submit" className="primary" disabled={photoLoading}>Save Personnel</button></Footer>
+    <footer className="personnel-register-actions">
+      <small className="muted">Personnel ID is generated on save.</small>
+      <button type="button" className="outline" onClick={dismiss}>Cancel</button>
+      <button type="submit" className="primary" disabled={photoLoading}>Save Personnel</button>
+    </footer>
   </form>}
   {stage==='profile'&&person&&(profileEditing?<form ref={profileForm} className="personnel-register" onSubmit={saveProfile}>
     <PersonnelFields profile={person} people={db.people}/>

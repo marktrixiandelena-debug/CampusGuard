@@ -1,0 +1,23 @@
+﻿.photo-attachment{min-width:0;grid-column:1/-1}
+.photo-attachment>strong{display:block;margin-bottom:6px;font-size:13px}
+.photo-attachment-drop{display:grid;justify-items:center;gap:5px;padding:12px;border:1px dashed var(--border);border-radius:var(--radius-panel);background:var(--surface-subtle);text-align:center;font-size:13px}
+.photo-attachment-drop[data-dragging=true]{outline:2px solid var(--focus);outline-offset:-2px}
+.photo-attachment-drop>svg{color:var(--text-muted)}
+.photo-attachment-drop>img{width:64px;height:64px;object-fit:cover;margin:0;border-radius:var(--radius-panel)}
+.photo-attachment-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:6px}
+.photo-attachment-actions button{display:inline-flex;align-items:center;gap:5px;min-height:36px}
+@media(pointer:coarse){.photo-attachment-actions button{min-height:44px}}
+.photo-attachment[data-compact=true] .photo-attachment-drop{grid-template-columns:76px minmax(0,1fr);justify-items:start;align-items:center;column-gap:14px;padding:0;border:0;background:transparent;text-align:left}
+.photo-attachment[data-compact=true] .photo-attachment-drop>*{grid-column:2}
+.photo-attachment[data-compact=true] .photo-attachment-drop>:is(img,.photo-attachment-avatar){grid-area:1/1/span 3;display:grid;place-items:center;width:76px;height:76px;margin:0;border-radius:50%}
+.photo-attachment-avatar{border:1px dashed var(--control-border);background:var(--surface-subtle);color:var(--text-muted)}
+.photo-attachment[data-compact=true] .photo-attachment-actions{justify-content:flex-start}
+.photo-attachment[data-compact=true] .photo-attachment-actions button{min-height:34px;padding:4px 8px;font-size:12px}
+.photo-attachment[data-compact=true][data-attached=true] .photo-attachment-actions button{width:36px;justify-content:center}
+.photo-attachment[data-compact=true][data-attached=true] .photo-attachment-actions button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.photo-attachment-remove{color:var(--danger)}
+.photo-attachment-success{color:var(--success)}
+@media(pointer:coarse){.photo-attachment[data-compact=true] .photo-attachment-actions button{min-height:44px;min-width:44px}}
+.photo-camera{display:grid;gap:10px;justify-items:center;margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-panel);background:var(--surface-subtle)}
+.photo-camera>video,.photo-camera>img{display:block;width:100%;max-height:40dvh;object-fit:contain;border-radius:var(--radius-panel)}
+.photo-camera>p{font-size:13px;color:var(--text-secondary)}

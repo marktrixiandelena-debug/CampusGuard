@@ -1,3 +1,4 @@
+import { PhotoAttachment } from '../../shared/ui/PhotoAttachment'
 import { ResponsiveRecords } from '../../shared/ui/ResponsiveRecords'
 import { useSummaryHref } from '../../shared/hooks/useSummaryHref'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
@@ -9,11 +10,11 @@ import { useCampusDate } from '../../shared/hooks/useCampusDate'
 import type { Item } from '../../data/data'
 import { ItemMatchReview } from './ItemMatchReview'
 import ItemDetails, { OwnershipFacts, ReleaseFacts } from './ItemDetails'
+import { UNCItemForm } from './LostFoundDocumentTemplates'
 import type { SampleTemplate } from './SampleDocumentEditor'
 import { itemDocumentPrefill, itemDocumentTemplate, reciprocalLostReport } from './item-documents'
-import { itemDocumentTitles } from './item-documents'
 import type { ItemDocument, ItemDocumentTemplate } from './item-documents'
-import { intakeFromDocument, itemCategories as categories, itemReporterTypes } from './item-intake'
+import { itemCategories as categories, itemReporterTypes } from './item-intake'
 import { campusDateTime } from '../visitors/visitor-data'
 import './lost-found-grid.css'
 import { FilterControl, FilterResults, FilterChips, MoreFiltersButton, QuickFilters } from '../../shared/ui/RecordFilters'
@@ -30,7 +31,7 @@ const staticImages=import.meta.glob('/public/design/*',{eager:true,query:'?url',
 
 const itemSorts=['Newest First','Oldest First','Item Name A-Z','Item Name Z-A','Category A-Z','Category Z-A','Location A-Z','Location Z-A']
 const logbookDefaults={...itemFilterDefaults,display:'Table',page:'1',pageSize:'10'}
-type DocumentSession={id:string;itemId:string;template:SampleTemplate;fields:Readonly<Record<string,string>>;mode:'attached'|'saved'|'intake'|'turnover';autoPrint?:boolean;revision?:1}
+type DocumentSession={id:string;itemId:string;template:SampleTemplate;fields:Readonly<Record<string,string>>;mode:'attached'|'saved'|'turnover';autoPrint?:boolean;revision?:1}
 type Stage='record'|'view'|'matches'|'linked'|'verify'|'verified'|'release'|'returned'
 function canVerify(item:Item|undefined):item is Item{
   return item?.type==='Found'&&item.status!=='Returned'&&!item.ownershipVerified&&!item.verification&&!item.release
@@ -52,37 +53,70 @@ export default function LostFound(){
   const view=filters.display,setView=(value:string)=>setFilter('display',value)
   const clearFilters=()=>{const next=new URLSearchParams(params);for(const key of ['search','type','status','period','category','view','page'])next.delete(key);setParams(next,{replace:true})}
   const [stage,setStage]=useState<Stage|null>(null),[selectedId,setSelectedId]=useState(''),[recordType,setRecordType]=useState('Lost'),[photo,setPhoto]=useState<string>(),[error,setError]=useState('')
-  const [recordChoice,setRecordChoice]=useState<'method'|'type'>()
+  const recordWorkspace=useRef<HTMLElement>(null)
+  useEffect(()=>{if(stage==='record')recordWorkspace.current?.focus()},[stage])
+  const [showPreview,setShowPreview]=useState(false),[recordView,setRecordView]=useState('Editor')
+  const [reportStamp,setReportStamp]=useState(campusDateTime)
+  useEffect(()=>{
+    if(stage!=='record')return
+    const timer=window.setInterval(()=>setReportStamp(campusDateTime()),1000)
+    return ()=>window.clearInterval(timer)
+  },[stage])
+  const [recordFields,setRecordFields]=useState<Record<string,string>>({})
+  const [recordDirty,setRecordDirty]=useState(false)
+  const [discardRecord,setDiscardRecord]=useState<'cancel'|'record-only'>()
+  const [preparedId,setPreparedId]=useState('')
+  const recordForm=useRef<HTMLFormElement>(null),recordSaved=useRef(false)
+  const previewViewport=useRef<HTMLDivElement>(null)
+  const [previewZoom,setPreviewZoom]=useState(0)
+  useEffect(()=>{
+    const viewport=previewViewport.current
+    if(!viewport)return
+    const fit=()=>setPreviewZoom(Math.min(1,Math.max(0,viewport.clientWidth-16)/(8.5*96)))
+    const observer=new ResizeObserver(fit)
+    observer.observe(viewport)
+    fit()
+    return ()=>observer.disconnect()
+  },[showPreview,recordView])
   const [releaseFields,setReleaseFields]=useState<Record<string,string>>({})
   const [picker,setPicker]=useState<SampleTemplate>()
-  const [documentEditor,setDocumentEditor]=useState<DocumentSession>()
+  const [editorSession,setDocumentEditor]=useState<DocumentSession>()
+  const prepared=itemDocuments.find(document=>document.id===preparedId)
+  const documentEditor=editorSession??(prepared?{...prepared,mode:'saved' as const}:undefined)
   const workflowOrigin=useRef<HTMLElement|null>(null)
   const quickId=useRef('')
   function rememberOrigin(){
     workflowOrigin.current=document.activeElement instanceof HTMLElement?document.activeElement:null
   }
-  function restoreOrigin(){
+  function restoreOrigin(record=false){
     const origin=workflowOrigin.current
     workflowOrigin.current=null
-    requestAnimationFrame(()=>{if(origin?.isConnected)origin.focus()})
+    requestAnimationFrame(()=>{if(origin?.isConnected)origin.focus();else if(record&&!document.querySelector(".lf-document-editor[open]"))document.querySelector<HTMLElement>(".page-heading button")?.focus()})
   }
   function closeDocument(){
+    setPreparedId('')
     setDocumentEditor(undefined)
     removePhoto()
     restoreOrigin()
   }
-  function openQuick(){
-    setRecordChoice(undefined)
+  function openQuick(type='Lost',preview=false){
+    setRecordType(type)
+    setShowPreview(preview)
+    setRecordView('Editor')
+    setReportStamp(campusDateTime())
+    setRecordFields({})
+    setRecordDirty(false)
+    recordSaved.current=false
+    removePhoto()
     quickId.current='LF-'+crypto.randomUUID().slice(0,8)
     setStage('record')
     setError('')
   }
-  const cameraInput=useRef<HTMLInputElement>(null),libraryInput=useRef<HTMLInputElement>(null),photoRead=useRef(0)
+  const photoRead=useRef(0)
   const confirmationSubmitted=useRef(false)
   const [photoLoading,setPhotoLoading]=useState(false),[photoError,setPhotoError]=useState('')
   useEffect(()=>()=>{photoRead.current++},[])
-  function selectPhoto(input:HTMLInputElement){
-    const file=input.files?.[0];input.value='';if(!file)return
+  function selectPhoto(file:File){
     const request=++photoRead.current;setPhotoLoading(false);setPhotoError('')
     if(!file.type.startsWith('image/')||file.size>5_000_000){setPhotoError('Choose an image no larger than 5 MB.');return}
     setPhotoLoading(true);const reader=new FileReader()
@@ -107,7 +141,7 @@ export default function LostFound(){
   const sortableColumns:Record<string,[string,string]>={'Item Name':['Item Name A-Z','Item Name Z-A'],Category:['Category A-Z','Category Z-A'],Location:['Location A-Z','Location Z-A'],'Date / Time':['Newest First','Oldest First']}
   const emptyState=<div className="empty item-empty"><strong>{items.length?'No items match your search or filters.':'No lost or found items recorded yet.'}</strong><p>{items.length?'Try another search or clear the filters to see more records.':'Select Record Item to add the first report.'}</p>{(search.trim()||type!=='All'||status!=='All'||category!=='All Categories'||period!=='All')&&<button className="outline" onClick={clearFilters}>Clear filters</button>}</div>
 
-  const close=()=>{removePhoto();setStage(null);setError('');setDocumentEditor(undefined);restoreOrigin()}
+  const close=()=>{removePhoto();setStage(null);setError('');setDocumentEditor(undefined);restoreOrigin(stage==='record')}
   const [moreFilters,setMoreFilters]=useState(false)
   const activeFilters:ActiveFilter[]=[
     ...(search.trim()?[{key:'search',label:`Search: ${search.trim()}`,remove:()=>setSearch('')}]:[]),
@@ -125,11 +159,7 @@ export default function LostFound(){
     rememberOrigin()
     setDocumentEditor({id,itemId,template,fields,revision,mode:'saved',autoPrint})
   }
-  function newFromForm(template:ItemDocumentTemplate){
-    const itemId='LF-'+crypto.randomUUID().slice(0,8)
-    setRecordChoice(undefined)
-    setDocumentEditor({id:crypto.randomUUID(),itemId,template,fields:{referenceNumber:itemId},mode:'intake'})
-  }
+  function newFromForm(template:ItemDocumentTemplate){openQuick(template==='found'?'Found':'Lost',true)}
   function turnOverEligible(item:Item){
     return item.type==='Found'&&(item.status==='Returned'?!!item.release:!!item.ownershipVerified)
   }
@@ -148,22 +178,46 @@ export default function LostFound(){
     }else prepareDocument(item)
     setPicker(undefined)
   }
+  function updateRecordPreview(event:FormEvent<HTMLFormElement>){
+    setRecordFields(Object.fromEntries(new FormData(event.currentTarget)) as Record<string,string>)
+    setRecordDirty(true)
+  }
+  const recordTemplate:ItemDocumentTemplate=recordType==='Found'?'found':'lost'
+  const documentFields=(fields:Record<string,string>)=>({
+    itemName:fields.name??'',itemDescription:fields.description??'',contact:fields.contact??'',
+    reportedAt:fields.date&&fields.time?fields.date+'T'+fields.time:'',
+    brandModelColor:fields.brandModelColor??'',academicDetails:fields.academicDetails??'',
+    ...(recordTemplate==='found'?{finderName:fields.reporter??'',foundLocation:fields.location??'',foundAt:fields.eventAt??''}:
+      {reporterName:fields.reporter??'',lastKnownLocation:fields.location??'',lostAt:fields.eventAt??''})
+  })
+  function commitRecord(prepare:boolean){
+    if(photoLoading||recordSaved.current||!recordForm.current)return
+    const fields:Record<string,string>={...Object.fromEntries(new FormData(recordForm.current)) as Record<string,string>,...campusDateTime()}
+    const id=quickId.current
+    const form=prepare?{id:crypto.randomUUID(),itemId:id,template:recordTemplate,revision:1 as const,fields:documentFields(fields)}:undefined
+    recordSaved.current=true
+    if(createItemRecord(id,{type:recordTemplate==='found'?'Found':'Lost',name:fields.name,category:fields.category,
+      location:fields.location,date:fields.date,time:fields.time,reporterType:fields.reporterType,
+      reporter:fields.reporter,contact:fields.contact,description:fields.description,photo},form)){
+      close()
+      if(documentsTab)setParams(recordsParams)
+      if(form)setPreparedId(form.id)
+    }else{
+      recordSaved.current=false
+      setRecordView('Editor')
+      setError('Enter all required details and use a valid campus reporting date.')
+    }
+  }
   function saveRecord(event:FormEvent<HTMLFormElement>){
     event.preventDefault()
-    if(photoLoading)return
-    const data=new FormData(event.currentTarget)
-    const value=(name:string)=>String(data.get(name)??'')
-    if(createItemRecord(quickId.current,{type:recordType==='Found'?'Found':'Lost',name:value('name'),category:value('category'),
-      location:value('location'),date:value('date'),time:value('time'),reporterType:value('reporterType'),
-      reporter:value('reporter'),contact:value('contact'),description:value('description'),photo}))close()
-    else setError('Enter all required details and use a valid campus reporting date.')
+    const prepare=(event.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='prepare'
+    if(!prepare&&['brandModelColor','academicDetails','eventAt'].some(key=>String(new FormData(event.currentTarget).get(key)??'').trim()))setDiscardRecord('record-only')
+    else commitRecord(prepare)
   }
-  function saveDocument(values:Record<string,string>,intakeValues:Record<string,string>){
+  function saveDocument(values:Record<string,string>){
     if(!documentEditor||documentEditor.template==='turnover')return false
-    const {id,itemId,template,mode}=documentEditor
-    const input={id,itemId,template,revision:1 as const,fields:values}
-    return mode==='intake'?createItemRecord(itemId,intakeFromDocument(template,{...values,...intakeValues},photo),input):
-      saveItemDocument(input)
+    const {id,itemId,template}=documentEditor
+    return saveItemDocument({id,itemId,template,revision:1,fields:values})
   }
   const found=selected?.type==='Found'?selected:
     linked?.type==='Found'&&reciprocalLostReport(items,linked)?.id===selected?.id?linked:undefined
@@ -232,9 +286,54 @@ export default function LostFound(){
     setItems(old=>old.map(record=>record.id===selected.id?{...record,matchedId:candidate.id,status:'Possible Match'}:record.id===candidate.id?{...record,matchedId:selected.id,status:'Possible Match'}:record))
     setStage('linked')
   }
-  const photoFields=<><div className="field"><span>Photo (optional)</span><small className="muted">Take a picture or choose an image up to 5 MB.</small><div style={{display:'flex',gap:10,flexWrap:'wrap'}}><button type="button" className="outline" onClick={()=>cameraInput.current?.click()}>{photo?'Replace: Take Photo':'Take Photo'}</button><button type="button" className="outline" onClick={()=>libraryInput.current?.click()}>{photo?'Replace: Choose Photo':'Choose Photo'}</button>{(photo||photoLoading)&&<button type="button" className="outline" onClick={removePhoto}>Remove Photo</button>}</div><input hidden ref={cameraInput} type="file" accept="image/*" capture="environment" onChange={e=>selectPhoto(e.currentTarget)}/><input hidden ref={libraryInput} type="file" accept="image/*" onChange={e=>selectPhoto(e.currentTarget)}/>{photoLoading&&<small role="status">Loading photo?</small>}{photoError&&<p role="alert" className="error-text">{photoError}</p>}</div>{photo&&<img className="upload-preview" src={photo} alt="Selected item photo"/>}</>
+  const photoFields=<PhotoAttachment key={recordView} label="Item Photo" loading={photoLoading} error={photoError} onSelect={selectPhoto} photo={photo} onRemove={removePhoto}/>
+
+  if(stage==='record')return <section className="lf-record-workspace" ref={recordWorkspace} tabIndex={-1} aria-label="Record Item">
+    <Heading title="Record Item" subtitle="Lost & Found / Item Records" action={<button type="button" className="outline"
+      aria-expanded={showPreview} onClick={()=>{setShowPreview(!showPreview);setRecordView('Editor')}}>{showPreview?'Hide Preview':'Show Preview'}</button>}/>
+    {showPreview&&<div className="lf-record-tabs"><Segments label="Record workspace view" options={['Editor','Preview']} value={recordView} change={setRecordView}/></div>}
+    <div className="lf-record-layout" data-preview={showPreview} data-view={recordView}>
+      <form id="lf-record-form" ref={recordForm} onSubmit={saveRecord} onChange={updateRecordPreview} onInvalidCapture={()=>{if(recordView==='Preview'){setRecordView('Editor');requestAnimationFrame(()=>recordForm.current?.querySelector<HTMLElement>(':invalid')?.focus())}}}>
+        <Field label="RECORD TYPE"><Segments label="New record type" options={['Found','Lost']} value={recordType} change={value=>{setRecordType(value);setRecordDirty(true)}}/></Field>
+        <h3>Item Details</h3><div className="form-grid">
+        <Field label="Item name *"><input name="name" required placeholder="e.g., Black leather wallet"/></Field>
+        <Field label="Category *"><select name="category" required><option value="">Select category</option>{categories.map(c=><option key={c}>{c}</option>)}</select></Field>
+        <Field label={recordType==='Lost'?'Last seen at *':'Found at *'}><input name="location" required placeholder="e.g., Gymnasium Lobby"/></Field>
+        <div className="form-grid">
+        <Field label="Report date (automatic)"><input name="date" type="date" value={reportStamp.date} readOnly/></Field>
+        <Field label="Report time (Manila)"><input name="time" type="time" value={reportStamp.time} readOnly/></Field>
+        </div></div>
+        <Field label="Distinguishing features *"><textarea name="description" required placeholder="Describe the item: color, brand, features, or identifying details"/></Field>
+        <div className="form-grid">
+        <Field label="Brand, model and color"><input name="brandModelColor"/></Field>
+        <Field label={recordType==='Found'?'Date and time found':'Date and time lost'}><input name="eventAt" type="datetime-local" max={campusToday+"T23:59"}/></Field>
+        </div>
+        <h3>Declarant Information</h3><div className="form-grid">
+        <Field label="Reported by *"><select name="reporterType" required>{itemReporterTypes.map(v=><option key={v}>{v}</option>)}</select></Field>
+        <Field label="Reporter name *"><input name="reporter" required placeholder="Full name"/></Field>
+        <Field label="Contact number"><input name="contact" type="tel" placeholder="Contact for updates"/></Field>
+        <Field label="Year & Section / Strand / Course"><input name="academicDetails"/></Field>{photoFields}</div>
+      </form>
+      {showPreview&&<section className="lf-record-preview">
+        <h2>Document Preview <small className="muted">Letter</small></h2>
+        <div className="lf-record-paper" ref={previewViewport}>
+          <div style={{width:'8.5in',zoom:previewZoom||0.4}}><UNCItemForm template={recordTemplate} fields={documentFields({...recordFields,...reportStamp})}/></div>
+        </div>
+      </section>}
+    </div>
+    {error&&<p role="alert" className="error-text">{error}</p>}
+    <footer className="lf-record-actions">
+      <button type="button" className="outline" onClick={()=>recordDirty||photo||photoLoading?setDiscardRecord('cancel'):close()}>Cancel</button>
+      <button type="submit" value="prepare" form="lf-record-form" className="outline" disabled={photoLoading}>Save &amp; Prepare Form</button>
+      <button type="submit" form="lf-record-form" className="primary" disabled={photoLoading}>Save Record</button>
+    </footer>
+    {discardRecord&&<Modal title={discardRecord==='cancel'?'Discard this record?':'Save without a form?'} close={()=>setDiscardRecord(undefined)}>
+      {dismiss=><><p>{discardRecord==='cancel'?'Unsaved changes will be discarded.':'Form-only fields will be discarded. The item record will still be saved.'}</p>
+      <Footer close={dismiss}><button type="button" className="primary" onClick={()=>{setDiscardRecord(undefined);if(discardRecord==='cancel')close();else commitRecord(false)}}>{discardRecord==='cancel'?'Discard changes':'Save Record'}</button></Footer></>}
+    </Modal>}
+  </section>
   return <><DashboardContext {...entry}/><Heading title="Lost & Found" subtitle="Record, search, match, verify, and track lost and found property." action={!documentsTab&&
-    <button type="button" className="primary" onClick={()=>{rememberOrigin();setRecordChoice('method')}}>+ Record Item</button>}/>
+    <button type="button" className="primary" onClick={()=>{rememberOrigin();openQuick()}}>+ Record Item</button>}/>
   <nav className="tabs panel lf-workspace-tabs" aria-label="Lost and Found workspace">
     <Link className={!documentsTab?'primary':undefined} aria-current={!documentsTab?'page':undefined} to={{search:recordsParams.toString()}}>Item Records</Link>
     <Link className={documentsTab?'primary':undefined} aria-current={documentsTab?'page':undefined} to={{search:documentsParams.toString()}}>Documents</Link>
@@ -262,15 +361,7 @@ export default function LostFound(){
     <FilterChips filters={activeFilters}/>
     {view==='Table'?<ResponsiveRecords label="Item records" records={pageRows.map(i=>({id:i.id,title:i.name,badges:<><Badge value={i.type}/><Badge value={i.status}/></>,metadata:[{label:'Date',value:dateLabel(i.date)+' '+i.time},{label:'Location',value:i.location}],actions:<button className="outline" onClick={()=>open(i)} aria-label={`View details for ${i.name}`}>View details</button>}))} empty={emptyState}><div className="table-scroll"><table className="record-table-headers"><thead><tr>{['Item Name','Category','Location','Date / Time','Type','Status','Actions'].map(h=>{const pair=sortableColumns[h],active=pair?.includes(sort);return <th key={h} scope="col" aria-sort={pair?(active?((sort==='Newest First'||sort.endsWith('Z-A'))?'descending':'ascending'):'none'):undefined}>{pair?<button className="item-sort-button" onClick={()=>setSort(active&&sort===pair[0]?pair[1]:pair[0])}>{h}<span aria-hidden="true">{active?(sort==='Newest First'||sort.endsWith('Z-A')?' \u2193':' \u2191'):' \u2195'}</span></button>:h}</th>})}</tr></thead><tbody>{rows.length?pageRows.map(i=><tr key={i.id} data-record-id={i.id}><td>{i.name}</td><td>{i.category}</td><td>{i.location}</td><td>{dateLabel(i.date)} · {i.time}</td><td>{i.type}<small className="muted block">By {i.reporterType}</small></td><td><Badge value={i.status}/></td><td><button className="text-button" onClick={()=>open(i)}>View</button></td></tr>):<tr><td colSpan={7}>{emptyState}</td></tr>}</tbody></table></div></ResponsiveRecords>:<div className="item-grid lost-found-grid">{pageRows.map(i=><article className="item-card" key={i.id}><div className="item-photo">{(i.photo||staticImages['/public/design/item-placeholder.png'])&&<img src={i.photo||staticImages['/public/design/item-placeholder.png']} alt={i.name}/>}</div><div className="item-info"><div className="module-heading"><h3>{i.name}</h3><Badge value={i.type}/></div><p>{i.category}</p><dl className="details-grid"><div><dt>Recorded By</dt><dd>{i.reporterType}</dd></div><div><dt>Location</dt><dd>{i.location}</dd></div><div><dt>Date / Time</dt><dd>{dateLabel(i.date)} · {i.time}</dd></div><div><dt>Status</dt><dd><Badge value={i.status}/></dd></div></dl><button className="text-button" onClick={()=>open(i)}>VIEW</button></div></article>)}{!rows.length&&emptyState}</div>}<div className="item-pagination" aria-label="Item record pages"><span role="status">{rows.length?`Showing ${(page-1)*pageSize+1} to ${Math.min(page*pageSize,rows.length)} of ${rows.length} records`:'Showing 0 records'}</span><label>Records per page <select aria-label="Records per page" value={filters.pageSize} onChange={e=>setFilter('pageSize',e.target.value)}>{[10,25,50].map(size=><option key={size}>{size}</option>)}</select></label><div><button className="outline" disabled={page===1} onClick={()=>setFilter('page',String(page-1))}>Previous</button><span>Page {page} of {pageCount}</span><button className="outline" disabled={page===pageCount||!rows.length} onClick={()=>setFilter('page',String(page+1))}>Next</button></div></div></Panel>
   </>}
-  {recordChoice&&<Modal title={recordChoice==='method'?'Record Item':'Choose a report form'} close={()=>{setRecordChoice(undefined);restoreOrigin()}}>
-    {dismiss=><><div className="lf-template-choices">
-      {recordChoice==='method'?<>
-        <button type="button" className="outline" onClick={openQuick}>Quick Record</button>
-        <button type="button" className="outline" onClick={()=>setRecordChoice('type')}>Record with Form</button>
-      </>:(['lost','found'] as const).map(template=><button key={template} type="button" className="outline"
-        onClick={()=>newFromForm(template)}>{itemDocumentTitles[template]}</button>)}
-    </div><Footer close={dismiss}/></>}
-  </Modal>}
+
   {picker&&<Modal title={picker==='turnover'?'Choose a Found item for Turn-over':'Choose an existing item'} close={()=>{setPicker(undefined);restoreOrigin()}}>
     {dismiss=>pickerItems.length?<form onSubmit={event=>{
       event.preventDefault()
@@ -284,8 +375,7 @@ export default function LostFound(){
       <Footer close={dismiss}><button type="submit" className="primary">Open form</button></Footer>
     </form>:<><p className="muted">{picker==='turnover'?'No Found items have verified ownership or a recorded release.':'No matching item records are available.'}</p><Footer close={dismiss}/></>}
   </Modal>}
-  {stage==='record'&&<Modal title="Record Item" subtitle="Add a new lost or found item report to CampusGuard" close={close}>{dismiss=><><form onSubmit={saveRecord}><Field label="RECORD TYPE"><Segments label="New record type" options={['Found','Lost']} value={recordType} change={setRecordType}/></Field><h3>Item Details</h3><div className="form-grid"><Field label="Item name *"><input name="name" required placeholder="e.g., Black leather wallet"/></Field><Field label="Category *"><select name="category" required><option value="">Select category</option>{categories.map(c=><option key={c}>{c}</option>)}</select></Field><Field label={recordType==='Lost'?'Last seen at *':'Found at *'}><input key={recordType} name="location" required placeholder="e.g., Gymnasium Lobby"/></Field><div className="form-grid"><Field label="Date *"><input name="date" type="date" defaultValue={campusToday} max={campusToday} required/></Field><Field label="Time *"><input name="time" type="time" required/></Field></div></div><Field label="Item description *"><textarea name="description" required placeholder="Describe the item: color, brand, features, or identifying details"/></Field><h3>Reporting Details</h3><div className="form-grid"><Field label="Reported by *"><select name="reporterType" required>{itemReporterTypes.map(v=><option key={v}>{v}</option>)}</select></Field><Field label="Reporter name *"><input name="reporter" required placeholder="Full name"/></Field><Field label="Contact number"><input name="contact" type="tel" placeholder="Contact for updates"/></Field>{photoFields}</div>{error&&<p role="alert" className="error-text">{error}</p>}<Footer close={dismiss}><button type="submit" className="primary" disabled={photoLoading}>Save Record</button></Footer></form></>}</Modal>}
-  {selected&&stage&&stage!=='record'&&<Modal key={stage} title={({view:'Item Details',matches:'Possible Matches',linked:'Linked Reports',verify:'Verify Ownership',verified:'Ownership Verified',release:'Record Physical Release',returned:'Item Returned'})[stage]} className={stage==='view'?'lost-item-dialog':undefined} close={close} subtitle={stage==='verify'?'The claimant must appear in person for verification.':stage==='release'?'Only proceed after handing the item to the verified claimant.':undefined}>{dismiss=><>
+  {selected&&stage&&<Modal key={stage} title={({view:'Item Details',matches:'Possible Matches',linked:'Linked Reports',verify:'Verify Ownership',verified:'Ownership Verified',release:'Record Physical Release',returned:'Item Returned'})[stage]} className={stage==='view'?'lost-item-dialog':undefined} close={close} subtitle={stage==='verify'?'The claimant must appear in person for verification.':stage==='release'?'Only proceed after handing the item to the verified claimant.':undefined}>{dismiss=><>
     {stage!=='matches'&&stage!=='view'&&<div className="detail-heading"><div><h3>{selected.name}</h3><Badge value={selected.type}/></div><Badge value={selected.status}/></div>}
     {stage==='view'&&<ItemDetails key={selected.id} item={selected} linked={linked} handover={found} close={dismiss} actionLabel={canRelease(found)?'Record Physical Release':selected.matchedId?'View Linked Reports':'Review Matches'} advance={advanceItem}
       documents={itemDocuments.filter(document=>document.itemId===selected.id)} verifyDirect={selected.type==='Found'&&canVerify(selected)?()=>beginConfirmation('verify'):undefined}
@@ -350,8 +440,7 @@ export default function LostFound(){
         Object.keys(documentEditor.fields).filter(name=>documentEditor.mode!=='turnover'||name==='itemReference'||name==='itemName'||name==='itemDescription')}
       legacy={documentEditor.mode==='saved'&&!documentEditor.revision} readOnly={documentEditor.mode==='saved'} autoPrint={documentEditor.autoPrint} previewOnly={documentEditor.mode==='turnover'&&stage!=='release'}
       pendingRelease={documentEditor.mode==='turnover'&&stage==='release'} close={closeDocument}
-      intake={documentEditor.mode==='intake'?{campusToday,photo:photoFields,photoLoading,hasPhoto:!!photo,clearPhoto:removePhoto}:undefined}
-      onSave={documentEditor.mode==='attached'||documentEditor.mode==='intake'?saveDocument:
+      onSave={documentEditor.mode==='attached'?saveDocument:
         documentEditor.mode==='turnover'&&stage==='release'?fields=>{setReleaseFields(fields);return true}:undefined}/>
   </Suspense>}</>
 }

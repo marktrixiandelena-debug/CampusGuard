@@ -18,12 +18,7 @@
 .personnel-profile-identity{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
 .personnel-profile-identity>.directory-avatar{width:104px;height:104px;font-size:28px;border-radius:var(--radius-panel)}
 .personnel-profile-identity>.directory-avatar img{object-position:center top}
-.personnel-photo-actions{display:flex;flex-wrap:wrap;gap:8px 12px;margin-top:10px}
-.personnel-photo-actions button{min-height:44px}
 .personnel-photo-preview{display:block;width:104px;height:104px;object-fit:cover;object-position:center top;border-radius:var(--radius-panel);margin-bottom:8px}
-.personnel-photo-controls{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:start;margin-bottom:14px}
-.personnel-photo-placeholder{display:grid;place-content:center;justify-items:center;gap:5px;width:84px;height:84px;background:var(--surface-muted);border:1px solid var(--border);border-radius:var(--radius-panel);color:var(--text-secondary);font-size:12px}
-.personnel-photo-controls .personnel-photo-actions{margin-top:5px}
 .personnel-full-photo{display:grid;place-items:center;background:var(--surface-subtle);border-radius:var(--radius-panel)}
 .personnel-full-photo img{display:block;max-width:100%;max-height:min(58dvh,560px);object-fit:contain}
 .personnel-profile-identity>div{flex:1 1 160px;min-width:0;overflow-wrap:anywhere}
@@ -113,3 +108,10 @@ dialog .personnel-assignment-line{display:flex;align-items:flex-start;gap:9px;ma
 .activity-history-view{min-height:28px;text-decoration:underline;text-underline-offset:3px}
 .activity-history-note{padding:0 20px 16px;color:var(--text-secondary);font-size:12px;line-height:1.5}
 @media(max-width:639px){.activity-history-filters{padding-inline:14px}.activity-history-note{padding-inline:14px}}
+.personnel-register-new .photo-attachment{margin-bottom:16px}
+.personnel-register-new .form-grid{row-gap:0}
+.personnel-register-new .field{margin-bottom:12px}
+.personnel-register-new .personnel-dialog-section{margin-top:14px}
+.personnel-register-new .personnel-register-actions{position:sticky;bottom:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;padding:12px 0 0;background:var(--surface);border-top:1px solid var(--border)}
+.personnel-register-actions small{margin-right:auto}
+@media(max-width:480px){.personnel-register-actions small{flex-basis:100%}}

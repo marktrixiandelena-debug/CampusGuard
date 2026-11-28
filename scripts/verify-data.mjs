@@ -7,7 +7,7 @@ import { dutyResponsibility, weeklyDutyGroups } from '../src/features/personnel/
 import { campusDateTime } from '../src/features/visitors/visitor-data.ts'
 import { mockAccounts } from '../src/features/auth/auth-data.ts'
 import { itemDocumentPrefill, itemDocumentTemplate, recordItemRelease } from '../src/features/lost-found/item-documents.ts'
-import { buildItemRecord, intakeFromDocument } from '../src/features/lost-found/item-intake.ts'
+import { buildItemRecord } from '../src/features/lost-found/item-intake.ts'
 import { assignments, incidents, items, overlaps, people, periodMatches, TODAY, visits } from '../src/data/data.ts'
 
 assert.equal(visits.filter(v=>v.date===TODAY&&v.outcome==='Entered').length,19)
@@ -43,10 +43,10 @@ assert.equal(foundFields.finderName,foundFormItem.reporter)
 assert.equal(foundFields.contact,foundFormItem.contact)
 assert.equal(foundFields.foundAt,undefined)
 assert.equal(itemDocumentPrefill({...foundFormItem,date:'2026-02-31',time:'25:00'}).reportedAt,undefined)
-const fromForm=intakeFromDocument('found',{
-  itemName:' Umbrella ',itemDescription:' Blue fabric ',foundLocation:' Library ',reportedAt: TODAY+'T14:20',
-  category:'Personal Items',reporterType:'Guard',recordReporter:'Security staff',finderName:'A different finder',
-})
+const fromForm={
+  type:'Found',name:' Umbrella ',description:' Blue fabric ',location:' Library ',date:TODAY,time:'14:20',
+  category:'Personal Items',reporterType:'Guard',reporter:'Security staff',contact:'',photo:undefined,
+}
 const formItem=buildItemRecord('LF-check',fromForm,TODAY)
 assert.equal(formItem.reporter,'Security staff')
 assert.equal(formItem.name,'Umbrella')

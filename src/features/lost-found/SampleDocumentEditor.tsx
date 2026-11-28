@@ -1,8 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { ReactNode } from 'react'
 import { Field, Modal, Segments } from '../../shared/ui/ui'
-import { itemCategories, itemReporterTypes } from './item-intake'
 import { UNCItemForm, ReportedFoundForm, ReportedLostForm, TurnoverForm } from './LostFoundDocumentTemplates'
 import type { ReportedFoundFields, ReportedLostFields, TurnoverFields } from './LostFoundDocumentTemplates'
 import './lost-found-document-editor.css'
@@ -58,15 +56,14 @@ const sampleTemplates = {
 
 type Zoom = 'page' | 'width' | number
 type Confirmation = {title:string; confirmLabel:string; apply:()=>void}
-const pageHeight = 297 * 96 / 25.4
+const pageHeight = 11 * 96
 
 // Values for date/time controls are Manila wall-clock strings in datetime-local format.
-export function SampleDocumentEditor({template,initialValues,close,lockedFields=[],readOnly=false,onSave,intake,previewOnly=false,autoPrint=false,pendingRelease=false,legacy=false}:TemplateInput&{
+export function SampleDocumentEditor({template,initialValues,close,lockedFields=[],readOnly=false,onSave,previewOnly=false,autoPrint=false,pendingRelease=false,legacy=false}:TemplateInput&{
   close:()=>void
   lockedFields?:readonly string[]
   readOnly?:boolean
-  onSave?:(values:Record<string,string>,intakeValues:Record<string,string>)=>boolean
-  intake?:{campusToday:string; photo:ReactNode; photoLoading:boolean; hasPhoto:boolean; clearPhoto:()=>void}
+  onSave?:(values:Record<string,string>)=>boolean
   previewOnly?:boolean
   autoPrint?:boolean
   legacy?:boolean
@@ -79,13 +76,11 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
     template==='turnover'?['Security officer', [['officerDuty','Designation, post and TOD'],['officerContact','Officer contact (optional)','tel']]]:
       ['Declarant', [['academicDetails','Year & Section/Strand/Course']]],
   ]
-  const groups:readonly FieldGroup<string>[]=[...spec.groups,...(!legacy?extra:[])].map(([label,fields])=>
-    [label,fields.filter(([name])=>legacy||!(intake&&template==='found'&&(name==='finderName'||name==='contact')))])
+  const groups:readonly FieldGroup<string>[]=[...spec.groups,...(!legacy?extra:[])]
   const Sheet=spec.Sheet
   const formId=useId()
   const [baseline]=useState<Record<string,string>>(()=>({...initialValues}))
   const [values,setValues]=useState(baseline)
-  const [intakeValues,setIntakeValues]=useState<Record<string,string>>({})
   const [invalidFields,setInvalidFields]=useState<string[]>([])
   const [view,setView]=useState(readOnly?'Preview':'Editor')
   const [expanded,setExpanded]=useState(false)
@@ -100,9 +95,8 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
   const expandButton=useRef<HTMLButtonElement>(null)
   const printed=useRef(false)
   const changed=groups.some(([,fields])=>fields.some(([name])=>(values[name]??'')!==(baseline[name]??'')))||
-    invalidFields.length>0||Object.values(intakeValues).some(Boolean)||!!intake?.hasPhoto||!!intake?.photoLoading
+    invalidFields.length>0
   const factor=typeof zoom==='number'?zoom:fit[zoom]
-  const requiredFields=intake?['itemName','itemDescription','reportedAt',...(template==='found'?['foundLocation']:['lastKnownLocation','reporterName'])]:[]
 
   useEffect(()=>{
     if(!autoPrint)return
@@ -146,8 +140,6 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
   function reset(){
     setConfirmation({title:'Reset document fields?',confirmLabel:'Reset fields',apply:()=>{
       setValues(baseline)
-      setIntakeValues({})
-      intake?.clearPhoto()
       setInvalidFields([])
       form.current?.reset()
       requestAnimationFrame(()=>{
@@ -174,14 +166,8 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
   }
   function save(){
     if(!onSave||saving.current||focusInvalidField())return
-    if(intake&&!form.current?.checkValidity()){
-      setExpanded(false)
-      setView('Editor')
-      requestAnimationFrame(()=>form.current?.reportValidity())
-      return
-    }
     saving.current=true
-    if(onSave({...values},{...intakeValues}))close()
+    if(onSave({...values}))close()
     else{
       setSaveError(true)
       saving.current=false
@@ -191,9 +177,7 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
   const sheetValues=Object.fromEntries(groups.flatMap(([,fields])=>fields.map(([name,,type])=>[
     name,type==='datetime-local'?values[name]?.replace('T',' '):values[name],
   ])))
-  const sheet=legacy?<Sheet fields={sheetValues}/>:<UNCItemForm template={template} fields={{
-    ...values,...(intake&&template==='found'?{finderName:intakeValues.recordReporter??'',contact:intakeValues.recordContact??''}:{})
-  }}/>
+  const sheet=legacy?<Sheet fields={sheetValues}/>:<UNCItemForm template={template} fields={values}/>
   return <>
     <Modal title={spec.title} subtitle={readOnly?'Saved document':'Prepare a document'} className="lf-document-editor"
       close={close} onDismissRequest={finish=>expanded?leaveExpanded():discard(finish)}>
@@ -205,7 +189,7 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
         <div className="lf-editor-layout" data-view={view} data-expanded={expanded}>
           <form className="lf-editor-fields" ref={form} aria-labelledby={formId+'-information'} onSubmit={event=>event.preventDefault()}>
             <h3 id={formId+'-information'}>Document Information</h3>
-            <p className="muted">{intake?'Fields marked * are required. Enter dates and times in Asia/Manila.':readOnly?'This snapshot shows the values saved with the document.':onSave?
+            <p className="muted">{readOnly?'This snapshot shows the values saved with the document.':onSave?
               'Recorded item facts are read-only. Optional dates and times use Asia/Manila.':
               'All sample fields are optional. Enter dates and times in Asia/Manila.'}</p>
             {groups.map(([legend,fields])=><fieldset key={legend}>
@@ -214,12 +198,9 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
                 const invalid=invalidFields.includes(name)
                 const errorId=formId+'-'+name
                 const locked=readOnly||lockedFields.includes(name)
-                const required=requiredFields.includes(name)
-                return <Field label={required?label+' *':label} key={name}>
-                  {type==='multiline'?<textarea name={name} rows={3} required={required} value={values[name]??''} readOnly={locked} onChange={e=>change(name,e.target.value,false)}/>:
+                return <Field label={label} key={name}>
+                  {type==='multiline'?<textarea name={name} rows={3} value={values[name]??''} readOnly={locked} onChange={e=>change(name,e.target.value,false)}/>:
                     <input name={name} type={type??'text'} value={values[name]??''} readOnly={locked} aria-invalid={invalid||undefined}
-                      required={required} max={intake&&name==='reportedAt'?intake.campusToday+'T23:59':undefined}
-                      pattern={required&&type!=='datetime-local'?'.*\\S.*':undefined}
                       aria-describedby={invalid?errorId:undefined}
                       onChange={e=>change(name,e.target.value,e.target.validity.badInput)}
                       onBlur={e=>change(name,e.target.value,e.target.validity.badInput)}/>}
@@ -227,23 +208,6 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
                 </Field>
               })}
             </fieldset>)}
-            {intake&&<fieldset><legend>Item record only</legend>
-              <Field label="Category *"><select name="category" required value={intakeValues.category??''}
-                onChange={e=>setIntakeValues({...intakeValues,category:e.target.value})}>
-                <option value="">Select category</option>{itemCategories.map(category=><option key={category}>{category}</option>)}
-              </select></Field>
-              <Field label="Reported by *"><select name="reporterType" required value={intakeValues.reporterType??''}
-                onChange={e=>setIntakeValues({...intakeValues,reporterType:e.target.value})}>
-                <option value="">Select reporter type</option>{itemReporterTypes.map(type=><option key={type}>{type}</option>)}
-              </select></Field>
-              {template==='found'&&<>
-                <Field label="Reporter name *"><input name="recordReporter" required pattern=".*\S.*" value={intakeValues.recordReporter??''}
-                  onChange={e=>setIntakeValues({...intakeValues,recordReporter:e.target.value})}/></Field>
-                <Field label="Reporter contact"><input name="recordContact" type="tel" value={intakeValues.recordContact??''}
-                  onChange={e=>setIntakeValues({...intakeValues,recordContact:e.target.value})}/></Field>
-              </>}
-              {intake.photo}
-            </fieldset>}
           </form>
           <section className="lf-editor-preview" aria-labelledby={formId+'-preview'}>
             <div className="lf-editor-preview-header">
@@ -265,11 +229,11 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
             </div>
           </section>
         </div>
-        {saveError&&<p className="error-text" role="alert">{intake?'Check the required item details and reporting date before saving.':'This form could not be saved. Check that the item record is still available.'}</p>}
+        {saveError&&<p className="error-text" role="alert">{'This form could not be saved. Check that the item record is still available.'}</p>}
         <footer className="lf-editor-footer">
           <button type="button" className="outline" onClick={()=>expanded?discard(close):dismiss()}>{readOnly?'Close':'Cancel'}</button>
           {!readOnly&&<button type="button" className="outline" disabled={!changed} onClick={reset}>Reset fields</button>}
-          {onSave&&<button type="button" className="primary" onClick={save} disabled={intake?.photoLoading}>{pendingRelease?'Use form notes':intake?'Save item and document':'Save document'}</button>}
+          {onSave&&<button type="button" className="primary" onClick={save}>{pendingRelease?'Use form notes':'Save document'}</button>}
           {(!onSave||pendingRelease)&&!previewOnly&&<button type="button" className={pendingRelease?'outline':'primary'} onClick={()=>{if(!focusInvalidField())window.print()}}>Print / Save as PDF</button>}
         </footer>
       </>}
