@@ -1,3 +1,4 @@
+import { changeItemRecords, matchReasons, itemMatchState } from '../src/features/lost-found/item-matching.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { combinedPersonnelHistory, personnelActivity } from '../src/features/personnel/personnel-activity.ts'
@@ -21,6 +22,20 @@ assert.deepEqual(itemDocumentPrefill(lostFormItem),{
   reportedAt:lostFormItem.date+'T'+lostFormItem.time,lastKnownLocation:lostFormItem.location,reporterName:lostFormItem.reporter,contact:lostFormItem.contact,
 })
 const foundFields=itemDocumentPrefill(foundFormItem)
+const actors={role:'Security Head',actorId:'HEAD',actorName:'Test officer',at:'2026-11-28T01:00:00.000Z'}
+const candidates=[{...lostFormItem,name:'Umbrella',brand:'Demo',model:'U1',color:'Blue'},{...foundFormItem,name:'Umbrella',brand:'Demo',model:'U1',color:'Blue'}]
+assert.ok(matchReasons(...candidates).includes('Same color'))
+const matchChange={id:candidates[0].id,candidateId:candidates[1].id}
+const dismissed=changeItemRecords(candidates,{...matchChange,kind:'dismiss'},actors)
+assert.equal(itemMatchState(dismissed,dismissed[0]),'')
+const confirmed=changeItemRecords(candidates,{...matchChange,kind:'match'},actors)
+assert.equal(itemMatchState(confirmed,confirmed[0]),'Confirmed Match')
+assert.deepEqual(confirmed.map(item=>item.status),['Unresolved','In Custody'])
+assert.ok(!confirmed[1].ownershipVerified)
+assert.equal(changeItemRecords(confirmed,{kind:'recover',id:confirmed[0].id,confirmed:true},actors),confirmed)
+assert.equal(changeItemRecords(candidates,{kind:'recover',id:candidates[0].id,confirmed:false},actors),candidates)
+assert.equal(changeItemRecords(candidates,{kind:'recover',id:candidates[0].id,confirmed:true},actors)[0].status,'Recovered')
+assert.deepEqual(matchReasons({...candidates[0],status:'Recovered'},candidates[1]),[])
 const releaseAt='2026-11-28T01:00:00.000Z'
 const releaseActor={role:'Security Head',accountId:'HEAD',name:'Test officer'}
 const releaseInput={itemId:foundFormItem.id,recipient:'Test claimant',location:'Security Office',remarks:'Fixture',confirmed:true,recoverLinked:false}
@@ -37,7 +52,7 @@ assert.equal(released.itemDocuments[0].itemId,foundFormItem.id)
 assert.equal(released.itemDocuments[0].revision,1)
 assert.equal(released.itemDocuments[0].fields.itemLocation,foundFormItem.location)
 assert.equal(handover(released),released)
-assert.equal(handover(releaseFixture,{...releaseInput,recoverLinked:true}).items[1].status,'Returned')
+assert.equal(handover(releaseFixture,{...releaseInput,recoverLinked:true}).items[1].status,'Recovered')
 assert.equal(foundFields.foundLocation,foundFormItem.location)
 assert.equal(foundFields.finderName,foundFormItem.reporter)
 assert.equal(foundFields.contact,foundFormItem.contact)
@@ -50,7 +65,7 @@ const fromForm={
 const formItem=buildItemRecord('LF-check',fromForm,TODAY)
 assert.equal(formItem.reporter,'Security staff')
 assert.equal(formItem.name,'Umbrella')
-assert.equal(formItem.status,'Unclaimed')
+assert.equal(formItem.status,'In Custody')
 assert.equal(formItem.time,'14:20')
 assert.deepEqual(buildItemRecord('LF-check',{
   type:'Found',name:'Umbrella',description:'Blue fabric',location:'Library',date:TODAY,time:'14:20',

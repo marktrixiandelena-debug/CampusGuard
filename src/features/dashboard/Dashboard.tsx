@@ -27,7 +27,7 @@ export default function Dashboard(){
   ]
   const attention=[
     {key:'open',label:'Open incidents',value:counts.open,description:'Review cases that still need a response.',tone:'red',href:dashboardHref('/incidents',{view:'open'})},
-    {key:'overdue',label:'Found items marked overdue',value:counts.overdue,description:'Check the item records and follow up.',tone:'amber',href:dashboardHref('/lost-found',{view:'overdue-found'})},
+    {key:'overdue',label:'Unresolved Lost reports',value:counts.lostUnresolved,description:'Check the item records and follow up.',tone:'amber',href:dashboardHref('/lost-found',{view:'unresolved-lost'})},
     {key:'matches',label:'Item reports to review',value:counts.possibleMatch,description:'Check possible matches before confirming ownership.',tone:'blue',href:dashboardHref('/lost-found',{view:'possible-match'})},
     {key:'monitoring',label:'Incidents being monitored',value:counts.monitored,description:'Check whether these cases need an update.',tone:'blue',href:dashboardHref('/incidents',{view:'monitoring'})},
   ].filter(row=>row.value>0)

@@ -1,5 +1,4 @@
-import { createContext, useCallback, useContext, useReducer, useState } from 'react'
-import type { SetStateAction } from 'react'
+import { createContext, useContext, useReducer, useState } from 'react'
 import { campusDateTime, visitorProfiles, visitorReducer } from '../features/visitors/visitor-data'
 import type { CheckInInput, CheckOutInput } from '../features/visitors/visitor-data'
 import { authReducer, mockAccounts, resolveSession } from '../features/auth/auth-data'
@@ -7,6 +6,8 @@ import type { GuardAccountChange, UserRole } from '../features/auth/auth-data'
 import { overlappingDrafts, validWeeklyPeriod } from '../features/personnel/weekly-draft'
 import type { WeeklyDraft } from '../features/personnel/weekly-draft'
 import type { CampusPost, DutyPostLinks } from '../features/personnel/deployment'
+import { changeItemRecords } from '../features/lost-found/item-matching'
+import type { ItemChange } from '../features/lost-found/item-matching'
 import { itemDocumentPrefill, itemDocumentTemplate, recordItemRelease } from '../features/lost-found/item-documents'
 import type { ItemDocument, NewItemDocument } from '../features/lost-found/item-documents'
 import { buildItemRecord } from '../features/lost-found/item-intake'
@@ -22,9 +23,6 @@ export function useStoreValue(){
   const visits=visitorState.visits
   const [incidents,setIncidents]=useState(seed.incidents)
   const [{items,itemDocuments},setLostFound]=useState({items:seed.items,itemDocuments:[] as ItemDocument[]})
-  const setItems=useCallback((update:SetStateAction<seed.Item[]>)=>{
-    setLostFound(previous=>({...previous,items:typeof update==='function'?update(previous.items):update}))
-  },[])
   const [people,setPeople]=useState(seed.people)
   const [assignments,setAssignments]=useState(seed.assignments)
   const [weeklyDrafts,setWeeklyDrafts]=useState<WeeklyDraft[]>([])
@@ -37,6 +35,13 @@ export function useStoreValue(){
     return requestId
   }
   function logout(){dispatchAuth({type:'logout'})}
+  function changeItem(change:ItemChange){
+    if(!currentUser)return false
+    const actor={role:currentUser.role,actorId:currentUser.accountId,actorName:currentUser.name,at:new Date().toISOString()}
+    if(changeItemRecords(items,change,actor)===items)return false
+    setLostFound(previous=>({...previous,items:changeItemRecords(previous.items,change,actor)}))
+    return true
+  }
   function confirmItemRelease(input:Parameters<typeof recordItemRelease>[1]){
     if(currentUser?.role!=='Security Head')return false
     const instant=new Date()
@@ -102,7 +107,7 @@ export function useStoreValue(){
     if(!affectedRosters)setRosterStates({})
     else if(affectedRosters.length)setRosterStates(old=>Object.fromEntries(Object.entries(old).filter(([key])=>!affectedRosters.includes(key))))
   }
-  return {currentUser,accounts:authState.accounts,authResult:authState.result,enterDemo,logout,manageGuardAccount,visits,visitorProfiles:visitorState.profiles,visitorResult:visitorState.result,checkInVisitor,checkOutVisitor,incidents,setIncidents,items,setItems,itemDocuments,saveItemDocument,createItemRecord,confirmItemRelease,people,setPeople,assignments,setAssignments,weeklyDrafts,saveWeeklyDraft,posts,setPosts,dutyPostLinks,setDutyPostLinks,mapPhoto,setMapPhoto,rosterStates,setRosterStatus,activities,activity}
+  return {currentUser,accounts:authState.accounts,authResult:authState.result,enterDemo,logout,manageGuardAccount,visits,visitorProfiles:visitorState.profiles,visitorResult:visitorState.result,checkInVisitor,checkOutVisitor,incidents,setIncidents,items,changeItem,itemDocuments,saveItemDocument,createItemRecord,confirmItemRelease,people,setPeople,assignments,setAssignments,weeklyDrafts,saveWeeklyDraft,posts,setPosts,dutyPostLinks,setDutyPostLinks,mapPhoto,setMapPhoto,rosterStates,setRosterStatus,activities,activity}
 }
 export const DemoContext=createContext<ReturnType<typeof useStoreValue>|null>(null)
 

@@ -1,15 +1,16 @@
+import { itemMatchState } from '../src/features/lost-found/item-matching.ts'
 import assert from 'node:assert/strict'
 import * as seed from '../src/data/data.ts'
 import { dashboardHref, dashboardShift, getDashboardSummary, incidentPresets, itemPresets, matchesIncidentStatus, matchesItemStatus, recentLogbookEntries, visitorPresets } from '../src/features/dashboard/dashboard-data.ts'
 
 const summary=getDashboardSummary(seed)
-assert.deepEqual(summary,{visitors:19,unresolved:4,awaitingReturn:5,scheduled:6,open:2,monitored:2,overdue:2,possibleMatch:4})
+assert.deepEqual(summary,{visitors:19,unresolved:4,awaitingReturn:5,scheduled:6,open:2,monitored:2,lostUnresolved:14,possibleMatch:11})
 const visitorPreset=visitorPresets['today-entries']
 assert.equal(seed.visits.filter(v=>seed.periodMatches(v.date,visitorPreset.period)&&v.outcome===visitorPreset.outcome).length,summary.visitors)
 assert.equal(seed.incidents.filter(i=>matchesIncidentStatus(i,incidentPresets.unresolved.status)).length,summary.unresolved)
-for(const [preset,count] of [['awaiting-return',summary.awaitingReturn],['overdue-found',summary.overdue],['possible-match',summary.possibleMatch]]){
+for(const [preset,count] of [['awaiting-return',summary.awaitingReturn],['unresolved-lost',summary.lostUnresolved],['possible-match',summary.possibleMatch]]){
   const filter=itemPresets[preset]
-  assert.equal(seed.items.filter(i=>(!filter.type||i.type===filter.type)&&matchesItemStatus(i,filter.status)).length,count,`${preset} source records match the dashboard`)
+  assert.equal(seed.items.filter(i=>(!filter.type||i.type===filter.type)&&matchesItemStatus(i,filter.status??'All')&&(!filter.match||itemMatchState(seed.items,i)===filter.match)).length,count,`${preset} source records match the dashboard`)
 }
 
 const open=seed.incidents.find(i=>i.status==='Open')
@@ -22,7 +23,7 @@ const onShift=seed.assignments.find(a=>a.date===seed.TODAY)
 assert.equal(getDashboardSummary({...seed,assignments:seed.assignments.filter(a=>a.id!==onShift.id)}).scheduled,5)
 assert.equal(getDashboardSummary({...seed,assignments:[...seed.assignments,{...onShift,id:'duplicate-assignment'}]}).scheduled,6,'Count scheduled guards once')
 assert.equal(getDashboardSummary({...seed,assignments:[...seed.assignments,{...onShift,id:'different-shift',personId:'other',start:'14:00',end:'22:00'}]}).scheduled,6)
-assert.equal(summary.possibleMatch,4,'Possible matches count reports, not confirmed pairs')
+assert.equal(summary.possibleMatch,11,'Possible matches count reports, not confirmed pairs')
 
 const empty={visits:[],incidents:[],items:[],assignments:[]}
 assert.deepEqual(Object.values(getDashboardSummary(empty)),Array(8).fill(0))

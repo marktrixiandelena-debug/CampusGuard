@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Package, Search, ZoomIn } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronDown, FileText, History, ImageOff, Search, ZoomIn } from 'lucide-react'
 import type { Item } from '../../data/data'
 import type { ItemDocument } from './item-documents'
 import { itemDocumentTemplate, itemDocumentTitles } from './item-documents'
@@ -34,8 +34,8 @@ export function ReleaseFacts({item}:{item:Item}){
   </dl>
 }
 
-export default function ItemDetails({item,linked,handover=item,close,actionLabel,advance,documents,onPrepare,onOpenDocument,verifyDirect}:{
-  item:Item; linked?:Item; handover?:Item; close:()=>void; actionLabel:string; advance:()=>void
+export default function ItemDetails({item,linked,handover=item,close,actionLabel,advance,documents,onPrepare,onOpenDocument,verifyDirect,matchCount,onMatch,onRecover}:{
+  item:Item; linked?:Item; handover?:Item; close:()=>void; actionLabel?:string; matchCount:number; onMatch:()=>void; onRecover?:()=>void; advance:()=>void
   documents:readonly ItemDocument[]; onPrepare:()=>void; onOpenDocument:(document:ItemDocument)=>void; verifyDirect?:()=>void
 }){
   const [expanded,setExpanded]=useState(false),[failedPhoto,setFailedPhoto]=useState('')
@@ -46,7 +46,7 @@ export default function ItemDetails({item,linked,handover=item,close,actionLabel
   const hasOwnershipFacts=!!(handover.claimant||verification)
   const hasReleaseFacts=!!(handover.recipient||handover.releaseLocation||release)
   const returned=item.status==='Returned'||handover.status==='Returned'
-  const verified=!!(handover.ownershipVerified||verification)
+  const closed=item.status==='Returned'||item.status==='Recovered'
   const template=itemDocumentTemplate(item)
   const history=(item.history??[]).flatMap(entry=>{
     if(entry==='Ownership verified by sample Security Head.')return verification?[]:['Ownership verified. Actor and time not recorded.']
@@ -58,7 +58,7 @@ export default function ItemDetails({item,linked,handover=item,close,actionLabel
     else if(wasExpanded.current){if(body.current)body.current.scrollTop=trigger.current?savedScroll.current:0;(trigger.current||itemHeading.current)?.focus({preventScroll:true})}
     wasExpanded.current=expanded
   },[expanded])
-  const image=hasPhoto?<img src={item.photo} alt={item.name} onError={()=>setFailedPhoto(item.photo||'')}/>:<span className="lost-item-photo-empty"><Package size={36} aria-hidden="true"/>{item.photo?'Photo unavailable':'No photo provided'}</span>
+  const image=hasPhoto?<img src={item.photo} alt={item.name} onError={()=>setFailedPhoto(item.photo||'')}/>:<span className="lost-item-photo-empty"><ImageOff size={22} aria-hidden="true"/>{item.photo?'Photo unavailable':'No photo provided'}</span>
   return <div className="lost-item-content">
     <div className="lost-item-body" ref={body}>
       {expanded?<>
@@ -74,40 +74,56 @@ export default function ItemDetails({item,linked,handover=item,close,actionLabel
           <dl className="lost-item-facts">
             <div><dt>Category</dt><dd>{item.category}</dd></div>
             <div><dt>{item.type==='Lost'?'Last Known Location':'Found At'}</dt><dd>{item.location}</dd></div>
+            {[item.brand,item.model,item.color].some(Boolean)&&<div><dt>Brand, model, color</dt><dd>{[item.brand,item.model,item.color].filter(Boolean).join(', ')}</dd></div>}
+            {item.eventAt&&<div><dt>{item.type==='Lost'?'Lost On':'Found On'}</dt><dd>{item.eventAt.replace('T',' ')}</dd></div>}
             <div><dt>Reported On</dt><dd>{dateLabel(item.date)} &middot; {item.time}</dd></div>
-            <div><dt>Reported By</dt><dd>{item.reporter}<small>{item.reporterType}</small></dd></div>
+            <div><dt>Reported By</dt><dd>{item.reporter} &middot; {item.reporterType}</dd></div>
           </dl>
         </div>
         <section className="lost-item-section"><h3>Description</h3><p className="lost-item-description">{item.description||'No description provided.'}</p></section>
-        {(!returned||item.matchedId)&&<section className="lost-item-section"><h3>{returned||verified?'Linked report':'Possible Matches'}</h3><div className="lost-item-match-summary"><Search size={18} aria-hidden="true"/><div>
-          <strong>{item.matchedId?(linked?`${linked.name} - ${linked.id}`:`Linked report ${item.matchedId} is unavailable.`):item.status==='Possible Match'?'Flagged for review. No linked report recorded.':'No linked report yet.'}</strong>
-          {!returned&&!verified&&<p>{item.matchedId?'Review the linked reports before confirming ownership.':`Compare this report with existing ${item.type==='Lost'?'found':'lost'}-item records.`}</p>}
-        </div></div></section>}
+        {(!closed&&!returned||item.matchedId)&&<section className="lost-item-section"><h3>Matching</h3>
+          <div className="lost-item-match-summary" data-active={!!linked||matchCount>0}>
+            <Search size={18} aria-hidden="true"/>
+            <div>
+              {linked?<><Badge value="Confirmed Match"/><p>{linked.name} &middot; {linked.id} &middot; 1 linked report</p></>:
+                matchCount?<><strong>{matchCount} possible {matchCount===1?'match':'matches'} found</strong><p>Compare this report with suggested {item.type==='Lost'?'found':'lost'} items.</p></>:
+                <strong>{item.matchedId?'Linked report '+item.matchedId+' is unavailable.':'No linked report yet.'}</strong>}
+            </div>
+            {(linked||matchCount>0)&&<button type="button" className="outline lost-item-match-action" onClick={onMatch}>
+              {linked?'View Linked Record':'Review Matches'} <ArrowRight size={14} aria-hidden="true"/>
+            </button>}
+          </div>
+        </section>}
         {hasOwnershipFacts&&<section className="lost-item-section"><h3>Ownership verification</h3><OwnershipFacts item={handover}/></section>}
         {(hasReleaseFacts||returned)&&<section className="lost-item-section"><h3>Physical handover</h3>{hasReleaseFacts?<ReleaseFacts item={handover}/>:<p className="muted">Handover details not recorded.</p>}</section>}
-        {item.type==='Lost'&&item.status!=='Returned'&&handover.status==='Returned'&&<p className="muted">Recovery for this Lost report is still open for follow-up.</p>}
+        {item.type==='Lost'&&item.status==='Unresolved'&&handover.status==='Returned'&&<p className="muted">Recovery for this Lost report is still open for follow-up.</p>}
         {template&&<section className="lost-item-section lf-associated-documents">
-          <div className="lf-associated-header"><h3>Associated Documents</h3>
-            <button type="button" className="outline" onClick={onPrepare}>Prepare {itemDocumentTitles[template]}</button>
-          </div>
-          {documents.length?<ul>{documents.map((document,index)=><li key={document.id}>
+          <h3>Associated Documents</h3>
+          <ul>
+            <li><FileText size={18} aria-hidden="true"/><div><strong>{itemDocumentTitles[template]}</strong>
+              <p className="muted">UNC-FM-SO-02 &middot; {documents.some(document=>document.template===template)?'Saved forms below':'No saved form'}</p></div>
+              <button type="button" className="outline" aria-label={'Prepare '+itemDocumentTitles[template]} onClick={onPrepare}>Prepare Form</button>
+            </li>
+            {documents.map((document,index)=><li key={document.id}><FileText size={18} aria-hidden="true"/>
             <div><strong>{itemDocumentTitles[document.template]}</strong>
               <p className="muted"><ActionTime at={document.createdAt}/> · {document.preparedBy.name}</p>
             </div>
             <button type="button" className="outline" aria-label={`Open ${itemDocumentTitles[document.template]} ${index+1}`}
               onClick={()=>onOpenDocument(document)}>Open form</button>
-          </li>)}</ul>:<p className="muted">No forms saved for this item.</p>}
+          </li>)}</ul>
         </section>}
-        <details className="lost-item-history"><summary>Activity history</summary>
+        <details className="lost-item-history"><summary><History size={16} aria-hidden="true"/>Activity history<ChevronDown size={16} aria-hidden="true"/></summary>
           {history.map((entry,index)=><p key={index}>{entry}</p>)}
+          {item.recovery&&<p><strong>Recovery confirmed</strong> &middot; {item.recovery.actorName} &middot; <ActionTime at={item.recovery.at}/></p>}
           {verification&&<p><strong>Ownership verified</strong> · {verification.actorName} · <ActionTime at={verification.at}/></p>}
           {release&&<p><strong>Physical handover confirmed</strong> · {release.actorName} · <ActionTime at={release.at}/></p>}
-          {!history.length&&!verification&&!release&&<p>Sample record. No verified activity log has been provided.</p>}
+          {!history.length&&!verification&&!release&&!item.recovery&&<p>Sample record. No verified activity log has been provided.</p>}
         </details>
       </>}
     </div>
-    <footer><button type="button" className="outline" onClick={close}>Close</button>{expanded?<button type="button" className="outline lost-item-photo-back" onClick={()=>setExpanded(false)}><ArrowLeft size={16} aria-hidden="true"/>Back to item details</button>:!returned&&<>
-      <button type="button" className={verifyDirect?'outline':'primary'} onClick={advance}>{actionLabel}</button>
+    <footer><button type="button" className="outline" onClick={close}>Close</button>{expanded?<button type="button" className="outline lost-item-photo-back" onClick={()=>setExpanded(false)}><ArrowLeft size={16} aria-hidden="true"/>Back to item details</button>:!closed&&<>
+      {actionLabel&&<button type="button" className={verifyDirect?'outline':'primary'} onClick={advance}>{actionLabel}</button>}
+      {onRecover&&<button type="button" className="primary" onClick={onRecover}>Confirm Recovery</button>}
       {verifyDirect&&<button type="button" className="primary" onClick={verifyDirect}>Verify Ownership</button>}
     </>}</footer>
   </div>

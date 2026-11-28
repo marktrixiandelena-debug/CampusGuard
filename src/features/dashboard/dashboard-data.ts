@@ -1,3 +1,4 @@
+import { itemMatchState } from '../lost-found/item-matching.ts'
 import { visitorEntryTimestamp } from '../visitors/visitor-data.ts'
 import { TODAY } from '../../data/data.ts'
 import type { Assignment, Incident, Item, Visit } from '../../data/data.ts'
@@ -17,7 +18,7 @@ export function matchesIncidentStatus(incident:Incident,status:string){
   return status==='All'||(status==='Unresolved'?['Open','Being Monitored'].includes(incident.status):incident.status===status)
 }
 export function matchesItemStatus(item:Item,status:string){
-  return status==='All'||(status==='Awaiting Return'?item.type==='Found'&&item.status!=='Returned':item.status===status)
+  return status==='All'||(status==='Awaiting Return'?item.status==='In Custody':item.status===status)
 }
 export function getDashboardSummary(db:DashboardRecords,date=TODAY,visitorDate=date){
   return {
@@ -27,8 +28,8 @@ export function getDashboardSummary(db:DashboardRecords,date=TODAY,visitorDate=d
     scheduled:new Set(db.assignments.filter(a=>a.date===date&&a.start===dashboardShift.start&&a.end===dashboardShift.end).map(a=>a.personId)).size,
     open:db.incidents.filter(i=>i.status==='Open').length,
     monitored:db.incidents.filter(i=>i.status==='Being Monitored').length,
-    overdue:db.items.filter(i=>i.type==='Found'&&i.status==='Overdue').length,
-    possibleMatch:db.items.filter(i=>i.status==='Possible Match').length,
+    lostUnresolved:db.items.filter(i=>i.status==='Unresolved').length,
+    possibleMatch:db.items.filter(i=>itemMatchState(db.items,i)==='Possible Match').length,
   }
 }
 export function recentLogbookEntries(db:DashboardRecords,logbook:Logbook){
@@ -44,9 +45,9 @@ export const incidentFilterDefaults={search:'',status:'All',type:'All Types',rep
 export const incidentPresets:Record<string,Partial<typeof incidentFilterDefaults>>={
   unresolved:{status:'Unresolved'},open:{status:'Open'},monitoring:{status:'Being Monitored'},all:{status:'All'},
 }
-export const itemFilterDefaults={search:'',type:'All',status:'All',period:'All',category:'All Categories',sort:'Newest First'}
+export const itemFilterDefaults={search:'',type:'All',status:'All',match:'All',period:'All',category:'All Categories',sort:'Newest First'}
 export const itemPresets:Record<string,Partial<typeof itemFilterDefaults>>={
-  'awaiting-return':{type:'Found',status:'Awaiting Return',period:'All'},
-  'overdue-found':{type:'Found',status:'Overdue',period:'All'},
-  'possible-match':{status:'Possible Match',period:'All'},all:{period:'All'},
+  'awaiting-return':{type:'Found',status:'In Custody',period:'All'},
+  'unresolved-lost':{type:'Lost',status:'Unresolved',period:'All'},
+  'possible-match':{match:'Possible Match',period:'All'},all:{period:'All'},
 }

@@ -13,7 +13,6 @@ dialog .match-intro{margin:6px 0 12px;font-size:var(--popup-body-size,12px);colo
 .match-candidate{display:flex;align-items:center;gap:16px;padding:12px;border:1px solid var(--border);border-radius:9px;background:var(--surface)}
 .match-candidate-copy{flex:1;min-width:0}
 .match-reason{font-size:10px;font-weight:600;color:var(--text-muted)}
-.match-reason.same-name{color:#246044}
 dialog .match-candidate h3{margin:4px 0 7px;font-size:var(--popup-card-title-size,14px);line-height:1.4;overflow-wrap:anywhere}
 .match-meta{display:flex;flex-wrap:wrap;gap:6px 12px;color:var(--text-muted);font-size:var(--popup-meta-size,11px)}
 .match-meta span{display:inline-flex;align-items:center;gap:5px}
@@ -23,15 +22,8 @@ dialog .match-candidate h3{margin:4px 0 7px;font-size:var(--popup-card-title-siz
 .match-note{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;margin-top:12px;background:var(--surface-muted);border-radius:7px;color:#315780}
 dialog .match-note p{font-size:var(--popup-body-size,12px);line-height:19px}
 .match-note svg{margin-top:2px}
-.match-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.match-report{padding:12px;border:1px solid var(--border);border-radius:9px;min-width:0}
+.match-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .match-report-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
-dialog .match-report h3{font-size:var(--popup-name-size,15px);line-height:1.4;margin:10px 0 12px;overflow-wrap:anywhere}
-.match-report dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin:0}
-.match-report dl>div{min-width:0}
-.match-report dl>div:last-child{grid-column:1/-1}
-.match-report dt{font-size:var(--popup-meta-size,11px);color:var(--text-muted);margin-bottom:3px}
-.match-report dd{font-size:var(--popup-body-size,12px);color:var(--text);line-height:19px;margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .match-footer{justify-content:space-between}
 .match-empty{padding:20px;text-align:center;color:var(--text-muted);background:var(--surface-subtle);border:1px dashed var(--border);border-radius:9px}
 .match-empty>svg{margin:auto}
@@ -43,5 +35,51 @@ dialog .match-empty p{font-size:var(--popup-body-size,12px);line-height:19px}
   .match-context>.status-badge{margin-left:58px}
   .match-candidate{align-items:stretch;flex-direction:column;gap:10px}
   .match-review-button{align-self:flex-start}
-  .match-comparison{grid-template-columns:1fr}
+}
+dialog.match-dialog[open]{box-sizing:border-box;width:1080px;max-width:calc(100% - 32px);max-height:90dvh;padding:24px;overflow-x:hidden;overflow-y:auto;scroll-padding-bottom:84px}
+dialog.match-dialog .dialog-heading{margin-bottom:24px}
+.match-comparison-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+.match-comparison-layout .match-pagination,.match-comparison-layout .match-reasons-panel,.match-comparison-layout .match-note{margin:0}
+.match-comparison-layout .match-reasons-panel{padding:16px}
+.match-comparison-layout .match-comparison>div{display:flex;flex-direction:column;align-items:flex-start;padding:16px;border:1px solid var(--border);border-radius:var(--radius-panel)}
+.match-comparison-layout .match-report-heading{width:100%;margin-bottom:8px}
+.match-comparison-layout .match-attribute-table{width:100%}
+.match-comparison-layout .match-pagination>div,.match-comparison-layout .match-footer>div{gap:12px}
+.match-comparison-layout .match-footer{margin:0;padding:16px 0 0}
+.match-comparison-layout .match-footer button{padding:10px 16px}
+
+.match-pagination{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:12px 0;color:var(--text-secondary)}
+.match-pagination>div,.match-footer>div{display:flex;flex-wrap:wrap;gap:8px}
+.match-pagination button{display:grid;place-items:center;min-width:44px;min-height:44px;padding:0}
+.match-reasons-panel{margin-bottom:14px;padding:10px 12px;background:var(--success-bg);color:var(--success);border-radius:var(--radius-control)}
+.match-reasons-panel p{margin:4px 0 0}
+.match-comparison>div{min-width:0}
+.match-photo-frame{display:grid;place-items:center;width:100%;height:clamp(108px,24vw,260px);overflow:hidden;background:var(--surface-subtle);border:1px solid var(--border);border-radius:var(--radius-panel)}
+.match-photo-frame img{width:100%;height:100%;object-fit:contain;min-height:0}
+.match-photo-empty{align-content:center;gap:6px;color:var(--text-muted);text-align:center;padding:8px;margin-bottom:44px}
+dialog .match-item-name{font-size:15px;margin:8px 0 5px;overflow-wrap:anywhere}
+.match-no-photos{margin-top:10px}
+.match-attribute-table{table-layout:fixed;white-space:normal;font-size:13px}
+.match-attribute-table :is(th,td){position:static;padding:10px 8px;vertical-align:top;overflow-wrap:anywhere}
+.match-attribute-table thead th:first-child{width:24%}
+.match-attribute-table thead th:not(:first-child){width:38%}
+.match-attribute-table tbody th{background:var(--surface);border-bottom:1px solid var(--border)}
+.match-attribute-table td>span{display:block;padding:8px 10px;border-radius:var(--radius-control);white-space:pre-wrap}
+.match-comparison-layout [data-tone=matching]{background:var(--success-bg);color:var(--success)}
+.item-matches [data-tone=different]{background:var(--warning-bg);color:var(--warning)}
+.item-matches [data-tone=neutral]{background:var(--surface-subtle);color:var(--text-muted)}
+.match-legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px;font-size:12px}
+.match-legend span{padding:2px 6px;border-radius:var(--radius-control)}
+dialog .match-footer{position:sticky;bottom:0;z-index:1;background:var(--surface);padding:10px 0;border-top:1px solid var(--border);flex-wrap:wrap}
+.match-footer button{min-height:44px}
+@media(max-width:639px){
+  dialog.match-dialog[open]{max-width:calc(100% - 24px);padding:16px;scroll-padding-bottom:132px}
+  .match-comparison-layout{gap:16px}
+  .match-comparison{grid-template-columns:minmax(0,1fr);gap:16px}
+  .match-photo-empty{margin-bottom:0}
+  .match-comparison-layout .match-footer>div{gap:8px}
+  .match-comparison-layout .match-footer button{padding-inline:10px}
+  .match-report-heading{align-items:flex-start;flex-wrap:wrap;gap:2px 6px}
+  .match-attribute-table :is(th,td){padding:5px 4px;font-size:12px}
+  .match-attribute-table td>span{padding:4px}
 }

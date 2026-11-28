@@ -1,3 +1,4 @@
+import { itemMatchState } from '../lost-found/item-matching'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Bar, BarChart, CartesianGrid, LabelList, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -126,7 +127,7 @@ export default function Analytics(){
           <div className="analytics-card-metric analytics-paired-metric"><span><strong style={{color:colors.lost}}>{number.format(lost)}</strong> lost reports</span><span><strong style={{color:colors.found}}>{number.format(found)}</strong> found reports</span></div>
           <p className="panel-subtitle">How many lost and found reports were recorded?</p>
           {items.length?<Timeline data={timeline} series={itemSeries} title="Lost and found reports over time" interval={interval}/>:<NoRecords name="lost or found reports"/>}
-          <div className="analytics-statuses"><span><strong>{number.format(items.filter(i=>i.status==='Returned').length)}</strong> Currently marked returned</span><span><strong>{number.format(items.filter(i=>i.status==='Possible Match').length)}</strong> Currently marked possible match</span></div>
+          <div className="analytics-statuses"><span><strong>{number.format(items.filter(i=>i.status==='Returned').length)}</strong> Currently marked returned</span><span><strong>{number.format(items.filter(i=>itemMatchState(items,i)==='Possible Match').length)}</strong> With possible matches</span></div>
           <p className="analytics-takeaway">Current statuses belong to reports dated in this range; they do not indicate when an item was returned or matched.</p>
         </Panel>}
         {visible('Security Personnel')&&<Panel title="Scheduled Assignments by Location" className="analytics-card">
