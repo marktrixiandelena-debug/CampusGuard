@@ -9,12 +9,23 @@ React, TypeScript, Vite, Tailwind CSS 4, React Router, Lucide React, and Rechart
 - `npm run build`
 - `npm run preview -- --host 127.0.0.1 --port 4173`
 
+Standard mode signs in using the UNC ID Number and the account password or PIN.
+To configure its first linked Security Head, copy `.env.example` to the
+Git-ignored `.env.local` and restart Vite or rebuild. Use fictional data only
+because Vite exposes these values to the client. Missing or invalid values leave
+the standard app unprovisioned. Account and credential changes reset on refresh.
+
+Use `npm run dev -- --mode demo` to try the Security Head, Detachment Officer,
+and Security Guard demo accounts without credentials. Use **Secure Logout** to
+try a different account. For a demo preview, run `npm run build -- --mode demo`
+before the preview command. The three linked profiles are fictional and start
+with empty operational records. Standard mode requires credentials.
+
 ## Verify
 
 - `npm run lint`
 - `npm run test:data`
-- With the production preview running on port 4173: `npm run test:browser`
-- With the Vite dev server running: `npm run test:browser -- http://127.0.0.1:5173`
+- Run `npm run build` in standard mode first, then run `npm run test:browser`. The runner starts its own previews and separately checks standard startup, interactive sign-in and User Accounts, empty demo operations, and fixture-backed regressions.
 
 The dev server uses port 5173 with strict port checking. After renaming imported source files, restart Vite if it continues requesting an old filename. Browser checks also fail on unsuccessful JavaScript module requests. Browser-profile artifacts in `.verification/` are excluded from Vite's watcher.
 

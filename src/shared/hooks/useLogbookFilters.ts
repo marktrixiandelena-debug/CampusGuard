@@ -33,10 +33,10 @@ export function useLogbookFilters<T extends Record<string,string>>(defaults:T,pr
   return {filters,setFilter,resetFilters}
 }
 
-export function useDashboardEntry<T extends {id:string}>(records:T[],openRecord:(record:T)=>void,createRecord?:()=>void){
+export function useDashboardEntry<T extends {id:string}>(records:T[],openRecord:(record:T)=>void,createRecord?:()=>void,closeUnavailable?:()=>void){
   const [params,setParams]=useSearchParams()
   const [missingRecord,setMissingRecord]=useState(false)
-  const id=params.get('record'),create=params.get('action')==='new'&&!!createRecord
+  const id=params.get('record'),create=params.get('action')==='new'
   const request=id!==null?`record:${id}`:create?'action:new':null
   const [handledRequest,setHandledRequest]=useState<string|null>(null)
   // Adjust the source page's own dialog state only when the incoming request
@@ -47,9 +47,11 @@ export function useDashboardEntry<T extends {id:string}>(records:T[],openRecord:
       const record=records.find(row=>row.id===id)
       setMissingRecord(!record)
       if(record)openRecord(record)
+      else closeUnavailable?.()
     }else if(create){
-      setMissingRecord(false)
-      createRecord?.()
+      setMissingRecord(!createRecord)
+      if(createRecord)createRecord()
+      else closeUnavailable?.()
     }
   }
   useEffect(()=>{

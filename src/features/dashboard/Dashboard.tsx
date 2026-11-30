@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowRight, CalendarDays, CheckCircle2, DoorOpen, FileText, PackagePlus, PackageSearch, ShieldAlert, UsersRound } from 'lucide-react'
 import { Badge, Segments, Tabs } from '../../shared/ui/ui'
+import { canAccessPath } from '../auth/auth-data'
 import { overviewTabs } from '../../app/navigation'
 import { useDemo } from '../../app/store'
 import { TODAY } from '../../data/data'
@@ -40,7 +41,7 @@ export default function Dashboard(){
 
   return <div className="dashboard-page">
     <div className="page-heading"><div><h1>Security Dashboard</h1><p>Review the logbooks and follow up on work that needs attention.</p></div><span className="data-badge">ILLUSTRATIVE DATA</span></div>
-    <Tabs rows={overviewTabs}/>
+    <Tabs rows={overviewTabs.filter(tab=>canAccessPath(db.currentUser,tab.to))}/>
     <div className="dashboard-date"><CalendarDays size={17} aria-hidden="true"/><strong>{formatReportDate(TODAY,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</strong><span>Duty schedule sample date; visitor totals use the current campus date</span></div>
     <section className="summaries dashboard-summaries" aria-label="Operations summary">
       {cards.map(card=><Link to={card.href} className={`panel summary dashboard-kpi dashboard-${card.color}`} key={card.key} data-metric={card.key}>
@@ -78,6 +79,6 @@ export default function Dashboard(){
         </li>)}</ul>
       </>:<div className="dashboard-logbook-empty"><strong>No {logbooks[logbook].label.toLowerCase()} records yet.</strong><p>New records will appear here when they are added to the logbook.</p></div>}
     </section>
-    <p className="dashboard-sample-note">Fictional sample records. Changes stay in this session; reloading restores the sample.</p>
+    <p className="dashboard-sample-note">Changes stay in this session. Reloading clears operational records.</p>
   </div>
 }

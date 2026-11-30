@@ -34,9 +34,9 @@ export function ReleaseFacts({item}:{item:Item}){
   </dl>
 }
 
-export default function ItemDetails({item,linked,handover=item,close,actionLabel,advance,documents,onPrepare,onOpenDocument,verifyDirect,matchCount,onMatch,onRecover}:{
+export default function ItemDetails({item,linked,handover=item,close,actionLabel,advance,documents,onPrepare,onOpenDocument,verifyDirect,matchCount,onMatch,onRecover,onEdit,showRelease}:{
   item:Item; linked?:Item; handover?:Item; close:()=>void; actionLabel?:string; matchCount:number; onMatch:()=>void; onRecover?:()=>void; advance:()=>void
-  documents:readonly ItemDocument[]; onPrepare:()=>void; onOpenDocument:(document:ItemDocument)=>void; verifyDirect?:()=>void
+  documents:readonly ItemDocument[]; onPrepare:()=>void; onOpenDocument:(document:ItemDocument)=>void; verifyDirect?:()=>void; onEdit?:()=>void; showRelease:boolean
 }){
   const [expanded,setExpanded]=useState(false),[failedPhoto,setFailedPhoto]=useState('')
   const body=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),photoHeading=useRef<HTMLHeadingElement>(null),itemHeading=useRef<HTMLHeadingElement>(null)
@@ -50,7 +50,7 @@ export default function ItemDetails({item,linked,handover=item,close,actionLabel
   const template=itemDocumentTemplate(item)
   const history=(item.history??[]).flatMap(entry=>{
     if(entry==='Ownership verified by sample Security Head.')return verification?[]:['Ownership verified. Actor and time not recorded.']
-    if(entry==='Physical handover confirmed by sample Security Head.')return release?[]:['Physical handover confirmed. Actor and time not recorded.']
+    if(entry==='Physical handover confirmed by sample Security Head.')return !showRelease||release?[]:['Physical handover confirmed. Actor and time not recorded.']
     return [entry]
   })
   useEffect(()=>{
@@ -95,7 +95,7 @@ export default function ItemDetails({item,linked,handover=item,close,actionLabel
           </div>
         </section>}
         {hasOwnershipFacts&&<section className="lost-item-section"><h3>Ownership verification</h3><OwnershipFacts item={handover}/></section>}
-        {(hasReleaseFacts||returned)&&<section className="lost-item-section"><h3>Physical handover</h3>{hasReleaseFacts?<ReleaseFacts item={handover}/>:<p className="muted">Handover details not recorded.</p>}</section>}
+        {showRelease&&(hasReleaseFacts||returned)&&<section className="lost-item-section"><h3>Physical handover</h3>{hasReleaseFacts?<ReleaseFacts item={handover}/>:<p className="muted">Handover details not recorded.</p>}</section>}
         {item.type==='Lost'&&item.status==='Unresolved'&&handover.status==='Returned'&&<p className="muted">Recovery for this Lost report is still open for follow-up.</p>}
         {template&&<section className="lost-item-section lf-associated-documents">
           <h3>Associated Documents</h3>
@@ -122,6 +122,7 @@ export default function ItemDetails({item,linked,handover=item,close,actionLabel
       </>}
     </div>
     <footer><button type="button" className="outline" onClick={close}>Close</button>{expanded?<button type="button" className="outline lost-item-photo-back" onClick={()=>setExpanded(false)}><ArrowLeft size={16} aria-hidden="true"/>Back to item details</button>:!closed&&<>
+      {onEdit&&<button type="button" className="outline" onClick={onEdit}>Edit Report</button>}
       {actionLabel&&<button type="button" className={verifyDirect?'outline':'primary'} onClick={advance}>{actionLabel}</button>}
       {onRecover&&<button type="button" className="primary" onClick={onRecover}>Confirm Recovery</button>}
       {verifyDirect&&<button type="button" className="primary" onClick={verifyDirect}>Verify Ownership</button>}

@@ -59,13 +59,14 @@ type Confirmation = {title:string; confirmLabel:string; apply:()=>void}
 const pageHeight = 11 * 96
 
 // Values for date/time controls are Manila wall-clock strings in datetime-local format.
-export function SampleDocumentEditor({template,initialValues,close,lockedFields=[],readOnly=false,onSave,previewOnly=false,autoPrint=false,pendingRelease=false,legacy=false}:TemplateInput&{
+export function SampleDocumentEditor({template,initialValues,close,lockedFields=[],readOnly=false,onSave,previewOnly=false,autoPrint=false,pendingRelease=false,legacy=false,isCurrentSession}:TemplateInput&{
   close:()=>void
   lockedFields?:readonly string[]
   readOnly?:boolean
   onSave?:(values:Record<string,string>)=>boolean
   previewOnly?:boolean
   autoPrint?:boolean
+  isCurrentSession:()=>boolean
   legacy?:boolean
   pendingRelease?:boolean
 }){
@@ -101,10 +102,10 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
   useEffect(()=>{
     if(!autoPrint)return
     const frame=requestAnimationFrame(()=>{
-      if(!printed.current){printed.current=true;window.print()}
+      if(!printed.current&&isCurrentSession()){printed.current=true;window.print()}
     })
     return()=>cancelAnimationFrame(frame)
-  },[autoPrint])
+  },[autoPrint,isCurrentSession])
 
   useEffect(()=>{
     if(!changed)return
@@ -179,7 +180,7 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
   ])))
   const sheet=legacy?<Sheet fields={sheetValues}/>:<UNCItemForm template={template} fields={values}/>
   return <>
-    <Modal title={spec.title} subtitle={readOnly?'Saved document':'Prepare a document'} className="lf-document-editor"
+    <Modal title={spec.title} subtitle={readOnly?(previewOnly?'Preview only':'Saved document'):'Prepare a document'} className="lf-document-editor"
       close={close} onDismissRequest={finish=>expanded?leaveExpanded():discard(finish)}>
       {dismiss=><>
         {template==='turnover'&&<p className="lf-editor-notice callout info">This form is for document preparation. Use the item’s protected release workflow to record a handover.</p>}
@@ -189,7 +190,7 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
         <div className="lf-editor-layout" data-view={view} data-expanded={expanded}>
           <form className="lf-editor-fields" ref={form} aria-labelledby={formId+'-information'} onSubmit={event=>event.preventDefault()}>
             <h3 id={formId+'-information'}>Document Information</h3>
-            <p className="muted">{readOnly?'This snapshot shows the values saved with the document.':onSave?
+            <p className="muted">{readOnly?(previewOnly?'Review the verified item and claimant details.':'This snapshot shows the values saved with the document.'):onSave?
               'Recorded item facts are read-only. Optional dates and times use Asia/Manila.':
               'All sample fields are optional. Enter dates and times in Asia/Manila.'}</p>
             {groups.map(([legend,fields])=><fieldset key={legend}>
@@ -234,7 +235,7 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
           <button type="button" className="outline" onClick={()=>expanded?discard(close):dismiss()}>{readOnly?'Close':'Cancel'}</button>
           {!readOnly&&<button type="button" className="outline" disabled={!changed} onClick={reset}>Reset fields</button>}
           {onSave&&<button type="button" className="primary" onClick={save}>{pendingRelease?'Use form notes':'Save document'}</button>}
-          {(!onSave||pendingRelease)&&!previewOnly&&<button type="button" className={pendingRelease?'outline':'primary'} onClick={()=>{if(!focusInvalidField())window.print()}}>Print / Save as PDF</button>}
+          {(!onSave||pendingRelease)&&!previewOnly&&<button type="button" className={pendingRelease?'outline':'primary'} onClick={()=>{if(isCurrentSession()&&!focusInvalidField())window.print()}}>Print / Save as PDF</button>}
         </footer>
       </>}
     </Modal>

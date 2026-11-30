@@ -6,6 +6,7 @@ import { useSummaryHref } from '../../shared/hooks/useSummaryHref'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useDemo } from '../../app/store'
+import { hasPermission } from '../auth/auth-data'
 import type { Incident } from '../../data/data'
 import { dateLabel } from '../../data/data'
 import { campusDateTime } from '../visitors/visitor-data'
@@ -15,7 +16,8 @@ import { Badge, Field, Footer, Heading, Modal, Panel, SearchBox, Select, Stats }
 import { DashboardContext } from '../dashboard/DashboardContext'
 import { useDashboardEntry, useLogbookFilters } from '../../shared/hooks/useLogbookFilters'
 import { incidentFilterDefaults, incidentPresets, matchesIncidentStatus } from '../dashboard/dashboard-data'
-const types=['Disturbance','Protection-Related','Suspected Theft','Unauthorized Access','Parking-Related','Bullying']
+import { incidentTypes as types, readIncidentFacts, situationStatuses } from './incident-data'
+import { IncidentFields } from './IncidentFields'
 const tableDefaults={...incidentFilterDefaults,sort:'Newest First',page:'1',pageSize:'10'}
 const sortOptions=["Newest First","Oldest First","Incident ID A-Z","Incident ID Z-A","Type A-Z","Type Z-A","Location A-Z","Location Z-A"]
 const sortColumns:Record<string,[string,string]>={"Incident ID":["Incident ID A-Z","Incident ID Z-A"],"Type":["Type A-Z","Type Z-A"],"Date / Time":["Newest First","Oldest First"],"Location":["Location A-Z","Location Z-A"]}
@@ -25,7 +27,9 @@ export default function Incidents(){
   const [params,setParams]=useSearchParams()
   const clearFilters=()=>{const next=new URLSearchParams(params);for(const key of ["search","status","type","report","view","page"])next.delete(key);setParams(next,{replace:true})}
   const summaryHref=useSummaryHref()
-  const {incidents,setIncidents,people}=useDemo()
+  const {incidents,saveIncident,people,currentUser}=useDemo()
+  const canRecord=hasPermission(currentUser,'incidents.create')
+  const canReview=hasPermission(currentUser,'incidents.review')
   const {filters,setFilter}=useLogbookFilters<typeof tableDefaults>(tableDefaults,incidentPresets,{status:['All','Unresolved','Open','Being Monitored','Resolved'],type:['All Types',...types],report:['All Report Statuses','Draft','Submitted','Under Review','Forwarded'],sort:sortOptions,pageSize:['10','25','50']},{resetPageOnChange:['search','status','type','report','sort','pageSize']})
   const {search,status,type,report,sort}=filters
   const setSearch=(value:string)=>setFilter('search',value),setStatus=(value:string)=>setFilter('status',value),setType=(value:string)=>setFilter('type',value),setReport=(value:string)=>setFilter('report',value),setSort=(value:string)=>setFilter('sort',value)
@@ -53,8 +57,8 @@ export default function Incidents(){
     setError('')
     setMode('record')
   }
-  const entry=useDashboardEntry(incidents,record=>{setSelected(record);setMode('view');setError('')},openRecord)
   const close=()=>{setMode(null);setError('')}
+  const entry=useDashboardEntry(incidents,record=>{setSelected(record);setMode('view');setError('')},canRecord?openRecord:undefined,close)
   function requestDismiss(dismiss:()=>void){
     const form=formRef.current,dialog=form?.closest('dialog')
     if(pendingDismiss||submitted.current)return
@@ -88,23 +92,21 @@ export default function Incidents(){
   ]
   function save(e:FormEvent<HTMLFormElement>){
     e.preventDefault()
-    if(submitted.current||pendingDismiss||mode==='view')return
+    if(submitted.current||pendingDismiss||!(mode==='record'?canRecord:mode==='update'&&canReview))return
     const fields=new FormData(e.currentTarget)
     const value=(name:string)=>String(fields.get(name)||'').trim()
-    if(!value('location')||!value('description')){setError('Complete the location and description.');return}
-    const [date,time]=value('datetime').split('T')
-    const record:Incident={
-      ...selected,
-      id:selected?.id||`INC-2026-${String(Math.max(0,...incidents.map(i=>Number(i.id.split('-')[2])))+1).padStart(3,'0')}`,
-      type:value('type'),date,time,location:value('location'),personnel:value('personnel'),reporter:value('reporter'),
-      status:value('status'),reportStatus:selected?.reportStatus||'Draft',people:value('people'),description:value('description'),
-      observations:value('observations'),actions:value('actions'),evidence:value('evidence'),
+    const facts=readIncidentFacts(fields)
+    if(!facts.location||!facts.description){setError('Complete the location and description.');return}
+    const record={
+      ...facts,personnel:value('personnel'),reporter:value('reporter'),status:value('status'),
+    }
+    if((mode==='update'&&!selected)||!saveIncident(record,mode==='update'?selected?.id:undefined)){
+      setError('The incident could not be saved. Check the incident details and try again.');return
     }
     submitted.current=true
-    setIncidents(old=>mode==='update'?old.map(i=>i.id===record.id?record:i):[record,...old])
     close()
   }
-  return <><DashboardContext {...entry}/><Heading title="Incidents" subtitle="Record incidents, review reports, and follow up on open cases." action={<button className="primary" onClick={openRecord}>＋ Record Incident</button>}/><Stats title="Incident overview" metadata="All recorded dates" context="Situation status and report status are tracked separately." rows={[
+  return <><DashboardContext {...entry}/><Heading title="Incidents" subtitle="Record incidents, review reports, and follow up on open cases." action={canRecord&&<button className="primary" onClick={openRecord}>＋ Record Incident</button>}/><Stats title="Incident overview" metadata="All recorded dates" context="Situation status and report status are tracked separately." rows={[
 {label:'Open Incidents',value:incidents.filter(i=>i.status==='Open').length,note:'Require follow-up',emphasis:'urgent',href:summaryHref('/incidents',{status:'Open'})},
 {label:'Being Monitored',value:incidents.filter(i=>i.status==='Being Monitored').length,note:'Ongoing situations to review',emphasis:'attention',href:summaryHref('/incidents',{status:'Being Monitored'})},
 {label:'Resolved Incidents',value:incidents.filter(i=>i.status==='Resolved').length,note:'Currently marked resolved',href:summaryHref('/incidents',{status:'Resolved'})},
@@ -120,7 +122,7 @@ export default function Incidents(){
       <FilterControl label="Report status"><Select label="Report status" value={report} change={setReport} options={['All Report Statuses','Draft','Submitted','Under Review','Forwarded']}/></FilterControl>
     </div>
     <FilterChips filters={activeFilters}/>
-    <ResponsiveRecords label="Incident records" records={pagination.rows.map(i=>({id:i.id,title:i.type,badges:<><span>Situation: <Badge value={i.status}/></span><span>Report: <Badge value={i.reportStatus}/></span></>,metadata:[{label:'Incident ID',value:i.id},{label:'Date',value:dateLabel(i.date)+' '+i.time},{label:'Location',value:i.location}],actions:<><button className="outline" onClick={()=>{setSelected(i);setMode('view')}} aria-label={`View details for ${i.id}`}>View details</button><button className="outline" onClick={()=>{setSelected(i);setMode('update')}} aria-label={`Update incident ${i.id}`}>Update Incident</button></>}))} empty={<RecordEmpty total={incidents.length} active={activeFilters.length>0} noun="incidents" clear={clearFilters}/>}><div className="table-scroll"><table className="record-table-compact record-table-headers"><thead><tr>{['Incident ID','Type','Date / Time','Location','Responding Personnel','Reported By','Situation','Report Status','Actions'].map(h=><SortHeading key={h} label={h} pair={sortColumns[h]} value={sort} change={value=>setFilter('sort',value)}/>)}</tr></thead><tbody>{rows.length?pagination.rows.map(i=><tr key={i.id} data-record-id={i.id}><td>{i.id}</td><td>{i.type}</td><td>{dateLabel(i.date)} – {i.time}</td><td>{i.location}</td><td>{people.find(p=>p.id===i.personnel)?.name||i.personnel||'Unassigned'}</td><td>{i.reporter}</td><td><Badge value={i.status}/></td><td><Badge value={i.reportStatus}/></td><td><select aria-label={`Actions for ${i.id}`} value="Actions" onChange={e=>{setSelected(i);setMode(e.target.value==='View Incident'?'view':'update')}}><option disabled>Actions</option><option>View Incident</option><option>Update Incident</option></select></td></tr>):<tr><td colSpan={9}><RecordEmpty total={incidents.length} active={activeFilters.length>0} noun="incidents" clear={clearFilters}/></td></tr>}</tbody></table></div></ResponsiveRecords><RecordPagination {...pagination} total={rows.length} change={setFilter}/></Panel>
+    <ResponsiveRecords label="Incident records" records={pagination.rows.map(i=>({id:i.id,title:i.type,badges:<><span>Situation: <Badge value={i.status}/></span><span>Report: <Badge value={i.reportStatus}/></span></>,metadata:[{label:'Incident ID',value:i.id},{label:'Date',value:dateLabel(i.date)+' '+i.time},{label:'Location',value:i.location}],actions:<><button className="outline" onClick={()=>{setSelected(i);setMode('view')}} aria-label={`View details for ${i.id}`}>View details</button>{canReview&&<button className="outline" onClick={()=>{setSelected(i);setMode('update')}} aria-label={`Update incident ${i.id}`}>Update Incident</button>}</>}))} empty={<RecordEmpty total={incidents.length} active={activeFilters.length>0} noun="incidents" clear={clearFilters}/>}><div className="table-scroll"><table className="record-table-compact record-table-headers"><thead><tr>{['Incident ID','Type','Date / Time','Location','Responding Personnel','Reported By','Situation','Report Status','Actions'].map(h=><SortHeading key={h} label={h} pair={sortColumns[h]} value={sort} change={value=>setFilter('sort',value)}/>)}</tr></thead><tbody>{rows.length?pagination.rows.map(i=><tr key={i.id} data-record-id={i.id}><td>{i.id}</td><td>{i.type}</td><td>{dateLabel(i.date)} – {i.time}</td><td>{i.location}</td><td>{people.find(p=>p.id===i.personnel)?.name||(i.personnel?'Unknown personnel':'Unassigned')}</td><td>{i.reporter}</td><td><Badge value={i.status}/></td><td><Badge value={i.reportStatus}/></td><td><select aria-label={`Actions for ${i.id}`} value="Actions" onChange={e=>{setSelected(i);setMode(e.target.value==='View Incident'?'view':'update')}}><option disabled>Actions</option><option>View Incident</option>{canReview&&<option>Update Incident</option>}</select></td></tr>):<tr><td colSpan={9}><RecordEmpty total={incidents.length} active={activeFilters.length>0} noun="incidents" clear={clearFilters}/></td></tr>}</tbody></table></div></ResponsiveRecords><RecordPagination {...pagination} total={rows.length} change={setFilter}/></Panel>
   {mode&&<Modal
     key={`${mode}-${selected?.id}`}
     title={mode==='record'?'Record Incident':mode==='view'?'View Incident':'Update Incident'}
@@ -130,30 +132,17 @@ export default function Incidents(){
     {readonly&&selected&&<dl className="details-grid"><div><dt>Incident ID</dt><dd>{selected.id}</dd></div><div><dt>Report Status</dt><dd><Badge value={selected.reportStatus}/></dd></div></dl>}
     <form ref={attachForm} onFocus={event=>{lastFormFocus.current=event.target}} onSubmit={save}>
       <fieldset disabled={readonly} style={{border:0,padding:0,margin:0}}>
-        <div className="form-grid">
-          <Field label="Incident Type *"><select name="type" defaultValue={selected?.type??''} required>
-            <option value="" disabled>Select an incident type</option>
-            {types.map(type=><option key={type}>{type}</option>)}
-          </select></Field>
-          <Field label="Initial Situation Status"><select name="status" defaultValue={selected?.status||'Open'}>{['Open','Being Monitored','Resolved'].map(status=><option key={status}>{status}</option>)}</select></Field>
-        </div>
-        <Field label="Occurrence Date / Time (Asia/Manila) *"><input name="datetime" type="datetime-local" defaultValue={selected?`${selected.date}T${selected.time}`:newOccurrence} required/></Field>
-        <Field label="Location *"><input name="location" defaultValue={selected?.location} required placeholder="e.g., College of Law – 2nd Floor Hallway"/></Field>
-        <Field label="People Involved"><input name="people" defaultValue={selected?.people} placeholder="e.g., Student A (reporter), Student B (involved)"/></Field>
-        <div className="form-grid">
+        <IncidentFields facts={selected} occurrence={newOccurrence}
+          situation={<Field label="Initial Situation Status"><select name="status" defaultValue={selected?.status||'Open'}>{situationStatuses.map(status=><option key={status}>{status}</option>)}</select></Field>}
+          attribution={<div className="form-grid">
           <Field label="Responding Security Personnel"><select name="personnel" defaultValue={selected?.personnel??''}>
             <option value="">Unassigned</option>
-            {people.filter(person=>person.status==='Active'||person.id===selected?.personnel).map(person=><option key={person.id} value={person.id}>{person.name}</option>)}
+            {people.filter(person=>person.status==='Active'||person.id===selected?.personnel).map(person=><option key={person.id} value={person.id}>{person.name} ({person.uncId})</option>)}
           </select></Field>
           <Field label="Reported By"><input name="reporter" defaultValue={selected?.reporter}/></Field>
-        </div>
-        <Field label="What Happened *"><textarea name="description" required defaultValue={selected?.description} placeholder="Describe what happened in detail..."/></Field>
-        <div className="form-grid">
-          <Field label="Initial Observations"><textarea name="observations" defaultValue={selected?.observations} placeholder="Observations at the scene..."/></Field>
-          <Field label="Initial Actions Taken"><textarea name="actions" defaultValue={selected?.actions} placeholder="Immediate actions taken..."/></Field>
-        </div>
-        <Field label="Evidence (if applicable)"><input name="evidence" defaultValue={selected?.evidence} placeholder="CCTV footage, written statements, photographs..."/></Field>
+        </div>}/>
       </fieldset>
+      {selected?.photo&&<section><h3>Evidence photo</h3><img className="upload-preview" src={selected.photo} alt="Incident evidence"/></section>}
       {error&&<p className="error-text" role="alert">{error}</p>}
       <Footer close={dismiss}>{!readonly&&<button className="danger" type="submit">{mode==='record'?'Record Incident':'Save'}</button>}</Footer>
     </form>

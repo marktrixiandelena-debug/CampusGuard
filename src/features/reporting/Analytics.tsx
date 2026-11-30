@@ -5,6 +5,7 @@ import { Bar, BarChart, CartesianGrid, LabelList, Line, LineChart, ResponsiveCon
 import { useDemo } from '../../app/store'
 import { analyticsPeriods, countReportBuckets, createReportBuckets, formatReportDate, reportInterval, resolveAnalyticsRange, sources } from './reporting'
 import { Field, Heading, Panel, Segments, Select, Stats, Tabs } from '../../shared/ui/ui'
+import { canAccessPath } from '../auth/auth-data'
 import { overviewTabs } from '../../app/navigation'
 import './analytics.css'
 
@@ -35,7 +36,7 @@ function leading(rows:Ranking[],noun:string){
   return `${first.name}: ${number.format(first.value)} ${noun} (${first.share} of the total)${tied?'; tied for the highest count':''}.`
 }
 function NoRecords({name}:{name:string}){
-  return <div className="analytics-empty"><strong>No {name} recorded for this period</strong><p>Try another date range or reset to the September sample.</p></div>
+  return <div className="analytics-empty"><strong>No {name} recorded for this period</strong><p>Try another date range or reset the filters.</p></div>
 }
 function Timeline({data,series,title,interval}:{data:TimelinePoint[];series:Series[];title:string;interval:string}){
   const scale=countScale(data.flatMap(row=>series.map(s=>row[s.key])))
@@ -95,7 +96,7 @@ export default function Analytics(){
 
   return <div className={`analytics-page${source!=='All Modules'?' analytics-single-module':''}`}>
     <Heading title="Security Analytics" subtitle="Understand recorded activity across campus security operations" action={<span className="data-badge">ILLUSTRATIVE DATA</span>}/>
-    <Tabs rows={overviewTabs}/>
+    <Tabs rows={overviewTabs.filter(tab=>canAccessPath(db.currentUser,tab.to))}/>
     <section className="panel analytics-filters" aria-label="Analytics filters">
       <div className="analytics-presets"><span className="analytics-field-label">Reporting period</span><Segments label="Analytics reporting period" options={analyticsPeriods} value={period} change={changePeriod}/></div>
       <div className="analytics-filter-controls">
@@ -107,7 +108,7 @@ export default function Analytics(){
       </div>
       {range?<div className="analytics-active-range" aria-live="polite"><strong>{range.from===range.to?formatReportDate(range.from):`${formatReportDate(range.from)} – ${formatReportDate(range.to)}`}</strong><span>{source} · {interval==='hour'?'Hourly':interval==='day'?'Daily':interval==='week'?'Weekly':'Monthly'} trends · Asia/Manila</span></div>:<p className="analytics-range-error" role="alert">Choose valid dates. The start date must be on or before the end date.</p>}
     </section>
-    <p className="analytics-data-note">Fictional sample records · Changes apply within this session; reloading restores the sample.</p>
+    <p className="analytics-data-note">Changes stay in this session. Reloading clears operational records.</p>
     {range&&<>
       <Stats title="Period overview" metadata={source} rows={summaryRows}/>
       <div className="analytics-grid">
@@ -140,7 +141,7 @@ export default function Analytics(){
       <details className="panel analytics-data" open={showData} onToggle={e=>setShowData(e.currentTarget.open)}>
         <summary>Data tables <span>Exact chart values for the selected filters</span></summary>
         {showData&&<div className="analytics-table-content">
-          <p>Use arrow keys to explore charts, or read the values below. Zero means no matching sample records. * marks a partial month; weekly rows show their exact included dates.</p>
+          <p>Use arrow keys to explore charts, or read the values below. Zero means no matching records. * marks a partial month; weekly rows show their exact included dates.</p>
           {(visible('Gate & Access')||visible('Lost & Found'))&&<div className="analytics-table-scroll" role="region" aria-label="Activity over time data" tabIndex={0}><table>
             <caption>Activity over time · {formatReportDate(range.from)} – {formatReportDate(range.to)}</caption>
             <thead><tr><th scope="col">{interval==='hour'?'Date and hour':'Date / interval'}</th>{visible('Gate & Access')&&<th scope="col">Visitor entries</th>}{visible('Lost & Found')&&<><th scope="col">Lost reports</th><th scope="col">Found reports</th></>}</tr></thead>

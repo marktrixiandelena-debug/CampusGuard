@@ -8,9 +8,10 @@ import { campusDateTime } from '../visitors/visitor-data'
 import { itemDocumentTitles } from './item-documents'
 import type { ItemDocument, ItemDocumentTemplate } from './item-documents'
 
-export function LostFoundDocuments({items,documents,onNew,onExisting,onTurnover,onViewItem,onOpen}:{
+export function LostFoundDocuments({items,documents,showFinalRelease,onNew,onExisting,onTurnover,onViewItem,onOpen}:{
   items:readonly Item[]
   documents:readonly ItemDocument[]
+  showFinalRelease:boolean
   onNew:(type:ItemDocumentTemplate)=>void
   onExisting:(type:ItemDocumentTemplate)=>void
   onTurnover:()=>void
@@ -64,7 +65,7 @@ export function LostFoundDocuments({items,documents,onNew,onExisting,onTurnover,
     <Panel title="Generated documents">
       <div className="filter-row lf-document-filters">
         <SearchBox value={search} change={setSearch} placeholder="Search documents by item or form…"/>
-        <Select label="Document type" value={type} change={setType} options={['All types',...Object.values(itemDocumentTitles)]}/>
+        <Select label="Document type" value={type} change={setType} options={['All types',itemDocumentTitles.lost,itemDocumentTitles.found,...(showFinalRelease?[itemDocumentTitles.turnover]:[])]}/>
         <p className="muted" role="status">{rows.length} of {documents.length} documents</p>
       </div>
       <ResponsiveRecords label="Generated documents" records={rows.map(document=>({

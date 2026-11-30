@@ -1,92 +1,196 @@
-import type { Person, Visit } from '../../data/data.ts'
+import type { Activity, Person, Visit } from '../../data/data.ts'
 
-export type UserRole='Security Head'|'Security Guard'
-export type MockAccount={id:string;username:string;password:string;role:UserRole;name?:string;personId?:string;enabled:boolean;gates:string[]}
-export type SessionUser={accountId:string;username:string;name:string;role:UserRole;personId?:string;gates:string[]}
+export type UserRole='Security Head'|'Detachment Officer'|'Security Guard'
+export type Permission=
+  |'dashboard.read'|'dashboard.overview'|'dashboard.ownDuties'|'help.read'
+  |'accounts.manage'|'reports.read'|'personnel.read'|'personnel.private.read'|'personnel.write'|'personnel.activity.read'
+  |'deployment.read'|'deployment.map.write'|'schedule.draft.read'|'schedule.draft.write'
+  |'visitors.read'|'visitors.monitor'|'visitors.identity.lookup'|'visitors.identity.lookup.all'|'visitors.checkIn'|'visitors.checkOut'
+  |'incidents.read'|'incidents.create'|'incidents.review'|'incidents.own.read'|'incidents.initial.create'|'incidents.prepareFormalReport'|'incidents.approveFormalReport'
+  |'lostFound.read'|'lostFound.record'|'lostFound.edit'|'lostFound.documents.write'|'lostFound.match'|'lostFound.verify'|'lostFound.recover'|'lostFound.turnover.preview'|'lostFound.release'
+  |'schedule.approve'|'reassignment.request'|'reassignment.approve'
+export type AccountSummary={id:string;role:UserRole;personId:string;enabled:boolean;gates:string[];prepareFormalReport:boolean}
+export type MockAccount=AccountSummary & {credential:string}
+export type SessionUser={accountId:string;name:string;role:UserRole;personId:string;gates:string[];prepareFormalReport:boolean}
 export const securityGates=['Gate 1 (Main)','Gate 2 (Side)']
-const demoAccounts:Readonly<Record<UserRole,string>>={
-  'Security Head':'ACCOUNT-HEAD',
-  'Security Guard':'ACCOUNT-MAIN',
-}
-// shortcut: these credentials are public demo fixtures; replace with server authentication before real use.
-export const mockAccounts:MockAccount[]=[
-  {id:'ACCOUNT-HEAD',username:'head',password:'CampusHead123!',role:'Security Head',name:'Rosario Bautista',enabled:true,gates:[...securityGates]},
-  {id:'ACCOUNT-MAIN',username:'guard.main',password:'CampusGuard123!',role:'Security Guard',personId:'SEC-001',enabled:true,gates:[securityGates[0]]},
-]
-export function accountName(account:MockAccount|undefined,people:Person[]){
-  return account?.role==='Security Head'?account.name||'Security Head':people.find(p=>p.id===account?.personId)?.name||'Not Recorded'
-}
-export function resolveSession(accounts:MockAccount[],sessionId:string|null,people:Person[]):SessionUser|null{
-  const account=accounts.find(a=>a.id===sessionId)
-  if(!account?.enabled||!['Security Head','Security Guard'].includes(account.role))return null
-  if(account.role==='Security Guard'&&(!people.some(p=>p.id===account.personId&&p.status==='Active')||!account.gates.length||account.gates.some(g=>!securityGates.includes(g))))return null
-  return {accountId:account.id,username:account.username,name:accountName(account,people),role:account.role,personId:account.role==='Security Guard'?account.personId:undefined,gates:account.role==='Security Head'?[...securityGates]:account.gates}
-}
-export function canAccessPath(user:SessionUser|null,path:string){
-  if(!user)return false
-  path=path.replace(/\/+$/,'')||'/'
-  if(['/dashboard','/visitors','/help'].includes(path))return true
-  return user.role==='Security Head'&&(['/analytics','/reports','/incidents','/lost-found','/accounts','/personnel'].includes(path)||path.startsWith('/personnel/'))
-}
-export const canUseGate=(user:SessionUser|null,gate:string)=>!!user&&securityGates.includes(gate)&&(user.role==='Security Head'||user.gates.includes(gate))
-export const mayViewVisit=(user:SessionUser|null,visit:Visit)=>canUseGate(user,visit.gate)
+export const headAccountId='ACCOUNT-HEAD'
+export const headPersonId='PERSON-HEAD'
+export const demoAccountIds={
+  'Security Head':headAccountId,
+  'Detachment Officer':'ACCOUNT-DEMO-OFFICER',
+  'Security Guard':'ACCOUNT-DEMO-GUARD',
+} satisfies Record<UserRole,string>
 
-export type GuardAccountChange=
-  |{kind:'create';personId:string;username:string;password:string;gates:string[]}
+const permissions:Record<UserRole,readonly Permission[]>={
+  'Security Head':[
+    'dashboard.read','dashboard.overview','help.read','accounts.manage','reports.read',
+    'personnel.read','personnel.private.read','personnel.write','personnel.activity.read','deployment.read','deployment.map.write',
+    'schedule.draft.read','schedule.draft.write','visitors.read','visitors.identity.lookup','visitors.identity.lookup.all','visitors.checkIn','visitors.checkOut',
+    'incidents.read','incidents.create','incidents.review','incidents.prepareFormalReport','incidents.approveFormalReport',
+    'lostFound.read','lostFound.record','lostFound.edit','lostFound.documents.write','lostFound.match','lostFound.verify','lostFound.recover','lostFound.turnover.preview','lostFound.release',
+    'schedule.approve','reassignment.approve',
+  ],
+  'Detachment Officer':['dashboard.read','help.read','personnel.read','schedule.draft.read','schedule.draft.write','visitors.monitor','reassignment.request',
+    'lostFound.read','lostFound.record','lostFound.edit','lostFound.documents.write','lostFound.match','lostFound.verify','lostFound.recover','lostFound.turnover.preview'],
+  'Security Guard':['dashboard.read','dashboard.ownDuties','help.read','visitors.read','visitors.identity.lookup','visitors.checkIn','visitors.checkOut','incidents.own.read','incidents.initial.create'],
+}
+
+export function hasPermission(user:Pick<SessionUser,'role'|'prepareFormalReport'>|null,permission:Permission){
+  if(!user)return false
+  if(!Object.hasOwn(permissions,user.role))return false
+  return permissions[user.role].includes(permission)||(permission==='incidents.prepareFormalReport'&&user.prepareFormalReport===true)
+}
+
+export function accountName(account:AccountSummary|undefined,people:Person[]){
+  return people.find(person=>person.id===account?.personId)?.name||'Not Recorded'
+}
+
+export function resolveSession(accounts:readonly AccountSummary[],sessionId:string|null,people:readonly Person[]):SessionUser|null{
+  const account=accounts.find(row=>row.id===sessionId)
+  const person=people.find(row=>row.id===account?.personId)
+  if(!account?.enabled||person?.status!=='Active'||!Object.hasOwn(permissions,account.role))return null
+  return {accountId:account.id,name:person.name,role:account.role,personId:person.id,prepareFormalReport:account.prepareFormalReport,
+    gates:account.role==='Security Head'?[...securityGates]:account.role==='Security Guard'?account.gates.filter(gate=>securityGates.includes(gate)):[]}
+}
+
+export function canDeactivatePersonnel(accounts:readonly AccountSummary[],personId:string){
+  return !accounts.some(account=>account.id===headAccountId&&account.personId===personId)
+}
+
+const routePermissions:Readonly<Record<string,Permission>>={
+  '/dashboard':'dashboard.read','/visitors':'visitors.read','/help':'help.read','/analytics':'reports.read','/reports':'reports.read',
+  '/incidents':'incidents.read','/my-incidents':'incidents.own.read','/lost-found':'lostFound.read','/accounts':'accounts.manage',
+  '/personnel':'personnel.read','/personnel/activity-history':'personnel.activity.read',
+  '/personnel/assignments':'deployment.read','/personnel/campus-posts':'deployment.read','/personnel/duty-schedule/selected-shift':'deployment.read',
+  '/personnel/duty-schedule':'schedule.draft.read','/personnel/duty-schedule/new':'schedule.draft.write',
+}
+
+export function canAccessPath(user:SessionUser|null,path:string){
+  const key=path.replace(/\/+$/,'')||'/'
+  if(key==='/visitors'&&hasPermission(user,'visitors.monitor'))return true
+  const permission=routePermissions[key]??(/^\/personnel\/duty-schedule\/draft\/[^/]+$/.test(key)?'schedule.draft.write':undefined)
+  return !!permission&&hasPermission(user,permission)
+}
+
+export const canUseGate=(user:SessionUser|null,gate:string,action:'visitors.checkIn'|'visitors.checkOut'='visitors.checkIn')=>
+  hasPermission(user,action)&&securityGates.includes(gate)&&!!user?.gates.includes(gate)
+export const mayViewVisit=(user:SessionUser|null,visit:Visit)=>
+  hasPermission(user,'visitors.read')&&securityGates.includes(visit.gate)&&!!user?.gates.includes(visit.gate)
+
+function credentialError(role:UserRole,credential:string){
+  if(role==='Security Guard')return /^[0-9]{6}$/.test(credential)?'':'Enter a six-digit PIN.'
+  return credential.length>=8&&credential.trim()?'':'Use at least eight characters for the password.'
+}
+
+export function bootstrapHead(input:{name?:string;uncId?:string;password?:string}){
+  const name=input.name?.trim(),uncId=input.uncId?.trim(),password=input.password??''
+  if(!name&&!uncId&&!password)return {status:'unconfigured' as const,people:[] as Person[],accounts:[] as MockAccount[]}
+  if(!name||!uncId||credentialError('Security Head',password))return {status:'invalid' as const,people:[] as Person[],accounts:[] as MockAccount[]}
+  const person:Person={id:headPersonId,name,uncId,status:'Active',position:'Senior Security Personnel',contact:'',organizationalResponsibility:'Security Head'}
+  const account:MockAccount={id:headAccountId,personId:person.id,role:'Security Head',enabled:true,gates:[],prepareFormalReport:false,credential:password}
+  return {status:'ready' as const,people:[person],accounts:[account]}
+}
+
+export type AccountChange=
+  |{kind:'create';role:'Detachment Officer'|'Security Guard';personId:string;credential:string;gates:string[]}
   |{kind:'access';accountId:string;gates:string[]}
   |{kind:'enabled';accountId:string;enabled:boolean}
-  |{kind:'password';accountId:string;password:string}
+  |{kind:'reset';accountId:string;credential:string;confirmation:string;currentCredential?:string}
+  |{kind:'formalReport';accountId:string;granted:boolean}
 export type AuthResult={requestId:string;ok:boolean;message?:string;errors:Record<string,string>}
-export type AuthState={accounts:MockAccount[];sessionId:string|null;result:AuthResult|null}
+export type AuthState={accounts:MockAccount[];sessionId:string|null;sessionKey:string|null;result:AuthResult|null;activities:Activity[];demoMode:boolean}
 export type AuthAction=
-  |{type:'login';requestId:string;username:string;password:string;people:Person[]}
+  |{type:'login';requestId:string;uncId:string;credential:string;people:Person[]}
   |{type:'enter-demo';requestId:string;role:UserRole;people:Person[]}
   |{type:'logout'}
-  |{type:'manage';requestId:string;newAccountId:string;change:GuardAccountChange;people:Person[]}
+  |{type:'manage';requestId:string;newAccountId:string;change:AccountChange;people:Person[];date:string;time:string}
+
 export function authReducer(state:AuthState,action:AuthAction):AuthState{
-  if(action.type==='logout')return {...state,sessionId:null,result:null}
+  if(action.type==='logout')return {...state,sessionId:null,sessionKey:null,result:null}
   const errors:Record<string,string>={}
   const fail=()=>({...state,result:{requestId:action.requestId,ok:false,errors}})
+  const signedIn=(accountId:string)=>({...state,sessionId:accountId,sessionKey:action.requestId,result:{requestId:action.requestId,ok:true,errors:{}}})
   if(action.type==='enter-demo'){
-    const accountId=demoAccounts[action.role]
-    if(!accountId||resolveSession(state.accounts,accountId,action.people)?.role!==action.role){
-      errors.form=`${action.role} demo access is unavailable. Choose Security Head to check the guard profile and access settings.`
-      return fail()
+    if(state.demoMode&&!state.sessionId&&Object.hasOwn(demoAccountIds,action.role)){
+      const accountId=demoAccountIds[action.role]
+      if(resolveSession(state.accounts,accountId,action.people)?.role===action.role)return signedIn(accountId)
     }
-    return {...state,sessionId:accountId,result:{requestId:action.requestId,ok:true,errors:{}}}
+    errors.form='Demo access is unavailable.'
+    return fail()
   }
   if(action.type==='login'){
-    if(!action.username.trim())errors.username='Enter your username.'
-    if(!action.password)errors.password='Enter your password.'
-    const account=state.accounts.find(a=>a.username.toLowerCase()===action.username.trim().toLowerCase()&&a.password===action.password)
-    if(!Object.keys(errors).length&&!resolveSession(state.accounts,account?.id||null,action.people))errors.form='The username or password is incorrect, or this account is unavailable. Contact the Security Head.'
-    if(Object.keys(errors).length||!account)return fail()
-    return {...state,sessionId:account.id,result:{requestId:action.requestId,ok:true,errors:{}}}
+    const uncId=action.uncId.trim()
+    if(!uncId)errors.uncId='Enter your UNC ID Number.'
+    if(!action.credential)errors.credential='Enter your password or PIN.'
+    if(Object.keys(errors).length)return fail()
+    const profiles=action.people.filter(person=>person.uncId===uncId)
+    const accounts=state.accounts.filter(account=>account.personId===profiles[0]?.id)
+    const account=accounts[0]
+    if(!state.sessionId&&profiles.length===1&&accounts.length===1&&account.credential===action.credential&&resolveSession(state.accounts,account.id,action.people))return signedIn(account.id)
+    errors.form='The credentials are incorrect or this account is unavailable.'
+    return fail()
   }
   const actor=resolveSession(state.accounts,state.sessionId,action.people)
-  if(actor?.role!=='Security Head'){errors.form='Only the Security Head can manage guard accounts.';return fail()}
+  if(!actor||!hasPermission(actor,'accounts.manage')){errors.form='Only the Security Head can manage accounts.';return fail()}
   const change=action.change
-  if(change.kind==='create'||change.kind==='access'){
-    if(!change.gates.length||change.gates.some(g=>!securityGates.includes(g)))errors.gates='Select at least one valid authorized gate.'
+  const finish=(account:MockAccount,event:string,message:string,detail='',invalidate=false)=>{
+    const target=accountName(account,action.people)
+    const activity:Activity={id:action.requestId,date:action.date,time:action.time,event,detail:[target,account.id,detail].filter(Boolean).join(' · '),
+      actor:actor.name,actorId:actor.accountId,personId:actor.personId}
+    return {...state,accounts:change.kind==='create'?[...state.accounts,account]:state.accounts.map(row=>row.id===account.id?account:row),
+      sessionId:invalidate&&state.sessionId===account.id?null:state.sessionId,
+      sessionKey:invalidate&&state.sessionId===account.id?null:state.sessionKey,
+      result:{requestId:action.requestId,ok:true,message,errors:{}},activities:[activity,...state.activities]}
   }
-  if(change.kind==='create'||change.kind==='password'){
-    if(change.password.length<8)errors.password='Use at least 8 characters for the demo password.'
+  if(change.kind==='create'||change.kind==='access'){
+    if(change.gates.some(gate=>!securityGates.includes(gate)))errors.gates='Choose valid authorized gates.'
   }
   if(change.kind==='create'){
-    const username=change.username.trim().toLowerCase()
-    if(!/^[a-z0-9._-]{3,40}$/.test(username))errors.username='Use 3–40 letters, numbers, dots, underscores, or hyphens.'
-    if(state.accounts.some(a=>a.username.toLowerCase()===username))errors.username='This username is already in use.'
-    if(!action.people.some(p=>p.id===change.personId&&p.status==='Active'))errors.personId='Choose an active personnel profile.'
-    if(state.accounts.some(a=>a.personId===change.personId))errors.personId='This person already has an account. Manage the existing account instead.'
-    if(!action.newAccountId||state.accounts.some(a=>a.id===action.newAccountId))errors.form='The account reference is already in use. Try again.'
+    if(change.role!=='Detachment Officer'&&change.role!=='Security Guard')errors.role='Choose an available account role.'
+    if(change.role!=='Security Guard'&&change.gates.length)errors.gates='Only Guard accounts can be assigned gates.'
+    const profile=action.people.find(person=>person.id===change.personId)
+    if(profile?.status!=='Active'||!profile.uncId.trim()||action.people.filter(person=>person.uncId===profile.uncId).length!==1)
+      errors.personId='Choose an active personnel profile with a unique UNC ID Number.'
+    if(state.accounts.some(account=>account.personId===change.personId))errors.personId='This person already has an account.'
+    if(!action.newAccountId||state.accounts.some(account=>account.id===action.newAccountId))errors.form='The account reference is already in use.'
+    const error=credentialError(change.role,change.credential)
+    if(error)errors.credential=error
     if(Object.keys(errors).length)return fail()
-    const account:MockAccount={id:action.newAccountId,username,password:change.password,personId:change.personId,role:'Security Guard',enabled:true,gates:[...new Set(change.gates)]}
-    return {...state,accounts:[...state.accounts,account],result:{requestId:action.requestId,ok:true,message:'Security Guard account created.',errors:{}}}
+    const account:MockAccount={id:action.newAccountId,role:change.role,personId:change.personId,enabled:true,credential:change.credential,
+      gates:[...new Set(change.gates)],prepareFormalReport:false}
+    return finish(account,'Account created',change.role+' account created.',change.role)
   }
-  const account=state.accounts.find(a=>a.id===change.accountId)
-  if(!account||account.role!=='Security Guard'){errors.form='Select an existing Security Guard account.';return fail()}
-  if(change.kind==='enabled'&&change.enabled&&!action.people.some(p=>p.id===account.personId&&p.status==='Active'))errors.form='Activate the personnel profile before enabling this account.'
+  const account=state.accounts.find(row=>row.id===change.accountId)
+  if(!account){errors.form='Select an existing account.';return fail()}
+  if(change.kind==='access'&&account.role!=='Security Guard')errors.form='Only Guard accounts can be assigned gates.'
+  if(change.kind==='enabled'){
+    if(account.role==='Security Head')errors.form='The bootstrap Head account must remain enabled.'
+    else if(change.enabled&&!action.people.some(person=>person.id===account.personId&&person.status==='Active'))
+      errors.form='Activate the personnel profile before enabling this account.'
+  }
+  if(change.kind==='reset'){
+    if(account.role==='Security Head'&&(actor.accountId!==account.id||change.currentCredential!==account.credential))
+      errors.currentCredential='Enter your current password.'
+    const error=credentialError(account.role,change.credential)
+    if(error)errors.credential=error
+    if(!change.confirmation)errors.confirmation='Confirm the new credential.'
+    else if(change.confirmation!==change.credential)errors.confirmation='The confirmation does not match.'
+  }
   if(Object.keys(errors).length)return fail()
-  const updated={...account,...(change.kind==='access'?{gates:[...new Set(change.gates)]}:change.kind==='enabled'?{enabled:change.enabled}:{password:change.password})}
-  return {...state,accounts:state.accounts.map(a=>a.id===account.id?updated:a),result:{requestId:action.requestId,ok:true,message:change.kind==='password'?'Demo password reset.':change.kind==='access'?'Authorized gates updated.':change.enabled?'Guard account enabled.':'Guard account disabled.',errors:{}}}
+  switch(change.kind){
+    case 'access': {
+      const gates=[...new Set(change.gates)]
+      return finish({...account,gates},'Account gate access updated','Authorized gates updated.',gates.join(', ')||'No authorized gates')
+    }
+    case 'enabled':
+      return finish({...account,enabled:change.enabled},change.enabled?'Account enabled':'Account disabled',
+        change.enabled?'Account enabled.':'Account disabled.','',!change.enabled)
+    case 'reset':
+      return finish({...account,credential:change.credential},'Account credential reset',
+        account.role==='Security Guard'?'PIN reset.':'Password reset.','',true)
+    case 'formalReport':
+      return finish({...account,prepareFormalReport:change.granted},'Formal report permission changed',
+        change.granted?'Formal report preparation granted.':'Formal report preparation grant removed.',
+        change.granted?'Formal report preparation granted':'Formal report preparation grant removed')
+  }
 }

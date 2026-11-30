@@ -15,10 +15,11 @@ export function buildItemRecord(id:string,input:ItemIntake,today:string):Item|un
   const eventAt=input.eventAt?.trim()||undefined
   if(eventAt&&(!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(eventAt)||
     !isReportDate(eventAt.slice(0,10))||eventAt>input.date+'T'+input.time))return
-  if(!id||!name||!description||!location||!reporter||
+  if(!id||!name||!description||!location||!reporter||(input.type!=='Lost'&&input.type!=='Found')||
     !itemCategories.includes(input.category)||!itemReporterTypes.includes(input.reporterType)||
     !isReportDate(input.date)||input.date>today||!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time))return
-  return {...input,id,name,description,location,reporter,contact:input.contact.trim(),
+  const {type,category,date,time,reporterType,photo}=input
+  return {id,type,category,date,time,reporterType,photo,name,description,location,reporter,contact:input.contact.trim(),
     ...(eventAt?{eventAt}:{}),brand:input.brand?.trim()||undefined,model:input.model?.trim()||undefined,color:input.color?.trim()||undefined,
     status:input.type==='Found'?'In Custody':'Unresolved',history:['Sample record created at the Security Office.']}
 }

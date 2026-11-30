@@ -9,7 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test:data": "node scripts/verify-data.mjs && node scripts/verify-analytics.mjs && node scripts/verify-dashboard-data.mjs && node scripts/verify-visitors.mjs && node scripts/verify-auth-data.mjs",
-    "test:browser": "node scripts/verify-dashboard.mjs && node scripts/verify-visitor-workflows.mjs && node scripts/verify-auth.mjs"
+    "test:browser": "node scripts/run-browser-verification.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",

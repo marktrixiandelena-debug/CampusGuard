@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { MapPin, Maximize2, Minus, Plus } from 'lucide-react'
 import { useDemo } from '../../app/store'
+import { canRemoveCampusPost } from '../../app/store-commands'
 import { Field, Footer, Modal } from '../../shared/ui/ui'
 import { formatDutyTour, weeklyDuties } from './weekly-duty-template'
 import type { CampusPost } from './deployment'
@@ -55,9 +56,7 @@ export function ManageCampusMap({close}:{close:()=>void}){
   const [pendingPhoto,setPendingPhoto]=useState<string|undefined>(),[placing,setPlacing]=useState(false),[loading,setLoading]=useState(false)
   const readVersion=useRef(0)
   const post=db.posts.find(item=>item.id===postId)
-  const linked=(id:string)=>Object.values(db.dutyPostLinks).some(ids=>ids?.includes(id))
-  const canRemove=!!post&&!linked(post.id)&&!db.assignments.some(row=>row.location===post.legacyName)
-  const activity=(event:string,detail:string)=>db.activity(event,detail,[])
+  const canRemove=!!post&&canRemoveCampusPost(db,post)
   function select(id:string){setPostId(id);setPlacing(false);setError('');setNotice('')}
   function savePost(name:string){
     const trimmed=name.trim()
@@ -65,15 +64,13 @@ export function ManageCampusMap({close}:{close:()=>void}){
       setError('Enter a unique post name.');return
     }
     if(post&&post.name===trimmed)return
-    const id=post?.id??crypto.randomUUID()
-    db.setPosts(items=>post?items.map(item=>item.id===id?{...item,name:trimmed}:item):[...items,{id,name:trimmed}])
-    activity(post?'Campus post renamed':'Campus post created',post?post.name+' → '+trimmed:trimmed)
-    select(id);setNotice(post?'Post name saved.':'Campus post added.')
+    const saved=db.changeCampusMap(post?{kind:'rename',id:post.id,name:trimmed}:{kind:'add',name:trimmed})
+    if(typeof saved!=='object')return
+    select(saved.id);setNotice(post?'Post name saved.':'Campus post added.')
   }
   function savePin(pin:NonNullable<CampusPost['pin']>){
     if(!post||!db.mapPhoto||Object.values(pin).some(value=>!Number.isFinite(value)||value<0||value>100))return
-    db.setPosts(items=>items.map(item=>item.id===post.id?{...item,pin}:item))
-    activity(post.pin?'Campus post moved':'Campus post pin placed',post.name)
+    if(!db.changeCampusMap({kind:'pin',id:post.id,pin}))return
     setPlacing(false);setNotice('Pin position saved.')
   }
   function loadPhoto(file?:File){
@@ -86,17 +83,17 @@ export function ManageCampusMap({close}:{close:()=>void}){
     setLoading(true)
     const reader=new FileReader()
     function fail(){
-      if(attempt!==readVersion.current)return
+      if(attempt!==readVersion.current||!db.isCurrentSession())return
       setLoading(false);setError('The image could not be opened. Try another file.')
     }
     reader.onerror=fail
     reader.onload=()=>{
-      if(attempt!==readVersion.current)return
+      if(attempt!==readVersion.current||!db.isCurrentSession())return
       if(typeof reader.result!=='string')return fail()
       const image=new Image()
       image.onerror=fail
       image.onload=()=>{
-        if(attempt!==readVersion.current)return
+        if(attempt!==readVersion.current||!db.isCurrentSession())return
         setLoading(false);setPendingPhoto(image.src)
       }
       image.src=reader.result
@@ -105,9 +102,7 @@ export function ManageCampusMap({close}:{close:()=>void}){
   }
   function changePhoto(photo?:string){
     readVersion.current++
-    db.setMapPhoto(photo)
-    db.setPosts(items=>items.map(item=>({...item,pin:undefined})))
-    activity(photo?(db.mapPhoto?'Campus map replaced':'Campus map uploaded'):'Campus map removed','UNC campus map')
+    if(!db.changeCampusMap({kind:'photo',photo}))return
     setPendingPhoto(undefined);setPlacing(false);setLoading(false)
     setNotice(photo?'Map image saved. Place or confirm pin positions on this image.':'Map image removed.')
   }
@@ -132,7 +127,7 @@ export function ManageCampusMap({close}:{close:()=>void}){
           <button type="submit" className="outline">{post?'Rename post':'Add campus post'}</button>
           {post&&<button type="button" className="outline" disabled={!canRemove} onClick={()=>{
             if(!canRemove)return
-            db.setPosts(items=>items.filter(item=>item.id!==post.id));activity('Campus post removed',post.name);select('')
+            if(db.changeCampusMap({kind:'remove',id:post.id}))select('')
           }}>Remove post</button>}
         </form>
         {post&&!canRemove&&<p className="muted">Linked or historically referenced posts cannot be removed.</p>}
@@ -155,10 +150,7 @@ export function ManageCampusMap({close}:{close:()=>void}){
           e.preventDefault()
           const checked=new Set(new FormData(e.currentTarget).getAll('duty').map(Number))
           if(weeklyDuties.every(duty=>checked.has(duty.number)===!!db.dutyPostLinks[duty.number]?.includes(post.id)))return
-          db.setDutyPostLinks(previous=>Object.fromEntries(weeklyDuties.map(duty=>[duty.number,[
-            ...(previous[duty.number]??[]).filter(id=>id!==post.id),...(checked.has(duty.number)?[post.id]:[]),
-          ]])))
-          activity('Campus post duty links updated',post.name);setNotice('Duty links saved.')
+          if(db.changeCampusMap({kind:'links',id:post.id,duties:[...checked]}))setNotice('Duty links saved.')
         }}>
           <fieldset className="deployment-duty-links"><legend>Weekly duties linked to {post.name}</legend>
             {weeklyDuties.map(duty=><label key={duty.number}><input name="duty" type="checkbox" value={duty.number}

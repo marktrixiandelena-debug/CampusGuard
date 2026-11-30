@@ -1,6 +1,6 @@
 import type { Activity, Incident, Person, Visit } from '../../data/data.ts'
 import { accountName } from '../auth/auth-data.ts'
-import type { MockAccount } from '../auth/auth-data.ts'
+import type { AccountSummary } from '../auth/auth-data.ts'
 import { campusDateTime } from '../visitors/visitor-data.ts'
 
 export function personnelActivity(personId:string,visits:Visit[],incidents:Incident[]){
@@ -24,7 +24,7 @@ export type PersonnelHistoryRow=Activity&{
   reference?:string
 }
 
-export function combinedPersonnelHistory(activities:Activity[],visits:Visit[],incidents:Incident[],people:Person[],accounts:MockAccount[]):PersonnelHistoryRow[]{
+export function combinedPersonnelHistory(activities:Activity[],visits:Visit[],incidents:Incident[],people:Person[],accounts:AccountSummary[]):PersonnelHistoryRow[]{
   function actor(personId?:string,accountId?:string){
     const account=accounts.find(account=>account.id===accountId)
     const linkedId=personId||account?.personId

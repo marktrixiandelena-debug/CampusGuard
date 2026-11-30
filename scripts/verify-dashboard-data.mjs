@@ -1,6 +1,6 @@
 import { itemMatchState } from '../src/features/lost-found/item-matching.ts'
 import assert from 'node:assert/strict'
-import * as seed from '../src/data/data.ts'
+import * as seed from './fixtures/sample-records.ts'
 import { dashboardHref, dashboardShift, getDashboardSummary, incidentPresets, itemPresets, matchesIncidentStatus, matchesItemStatus, recentLogbookEntries, visitorPresets } from '../src/features/dashboard/dashboard-data.ts'
 
 const summary=getDashboardSummary(seed)

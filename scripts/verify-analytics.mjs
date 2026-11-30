@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { visits, incidents, items, assignments } from '../src/data/data.ts'
+import { visits, incidents, items, assignments } from './fixtures/sample-records.ts'
 import { analyticsPeriods, countReportBuckets, createReportBuckets, inReportPeriod, isReportDate, reportInterval, resolveAnalyticsRange } from '../src/features/reporting/reporting.ts'
 
 const september=resolveAnalyticsRange('Calendar Month','2026-09-15')

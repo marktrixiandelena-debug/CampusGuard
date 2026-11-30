@@ -10,12 +10,13 @@ import Visitors from '../features/visitors/Visitors'
 import LostFound from '../features/lost-found/LostFound'
 import Personnel from '../features/personnel/Personnel'
 import Incidents from '../features/incidents/Incidents'
-import { lazy, Suspense } from 'react'
+import MyIncidents from '../features/incidents/MyIncidents'
+import { lazy, Suspense, useLayoutEffect } from 'react'
 const Analytics=lazy(()=>import('../features/reporting/Analytics'))
 const Reports=lazy(()=>import('../features/reporting/Reports'))
 import { DemoProvider } from './DemoProvider'
 import { useDemo } from './store'
-import { canAccessPath } from '../features/auth/auth-data'
+import { canAccessPath, hasPermission } from '../features/auth/auth-data'
 import { appNavigation } from './navigation'
 import Login from '../features/auth/Login'
 import GuardAccounts from '../features/auth/GuardAccounts'
@@ -25,13 +26,25 @@ import '../styles/modal-density.css'
 import '../styles/modal-typography.css'
 import '../styles/page-hierarchy.css'
 
-function ProtectedShell(){
-  const {currentUser}=useDemo(),location=useLocation()
-  if(!currentUser)return <Navigate to="/login" replace/>
+function ProtectedShell({historyOwners}:{historyOwners:Map<string,string>}){
+  const {currentUser,sessionKey}=useDemo(),location=useLocation()
+  const owner=historyOwners.get(location.key)
+  const stale=!!owner&&owner!==sessionKey
+  const accessible=!!sessionKey&&canAccessPath(currentUser,location.pathname)
+  useLayoutEffect(()=>{
+    if(sessionKey&&accessible&&!stale&&location.key!=='default')historyOwners.set(location.key,sessionKey)
+  },[accessible,historyOwners,location.key,sessionKey,stale])
+  if(!sessionKey)return <Navigate to="/login" replace/>
   if(!canAccessPath(currentUser,location.pathname))return <Navigate to="/dashboard" replace state={{accessDenied:true}}/>
-  return <Shell/>
+  if(stale)return <Navigate to={{pathname:location.pathname,search:'',hash:''}} replace state={null}/>
+  return <Shell key={sessionKey}/>
 }
-function RoleDashboard(){const {currentUser}=useDemo();return currentUser?.role==='Security Head'?<Dashboard/>:<GuardDashboard/>}
+function RoleDashboard(){
+  const {currentUser}=useDemo()
+  if(hasPermission(currentUser,'dashboard.overview'))return <Dashboard/>
+  if(hasPermission(currentUser,'dashboard.ownDuties'))return <GuardDashboard/>
+  return <p className="callout" role="status">Your account is active. Use the navigation to view personnel, prepare weekly duty drafts, monitor gate activity, or manage Lost &amp; Found records.</p>
+}
 function Shell(){
   const navigate=useNavigate(), location=useLocation()
   const db=useDemo(),user=db.currentUser!
@@ -46,7 +59,7 @@ function Shell(){
     const animation=main.current?.animate([{opacity:.65},{opacity:1}],{duration:200,easing:'ease-out'})
     return()=>animation?.cancel()
   },[location.pathname])
-  useEffect(()=>{const title=location.pathname.startsWith('/personnel')?'Security Personnel':({'/dashboard':'Security Dashboard','/visitors':'Gate & Visitor Management','/incidents':'Incidents','/lost-found':'Lost & Found','/analytics':'Security Analytics','/reports':'Security Reports','/help':'Help & Guide','/accounts':'Guard Accounts'} as Record<string,string>)[location.pathname]||'Dashboard';document.title=`CampusGuard | ${title}`},[location.pathname])
+  useEffect(()=>{const title=location.pathname.startsWith('/personnel')?'Security Personnel':({'/dashboard':'Security Dashboard','/visitors':'Gate & Visitor Management','/incidents':'Incidents','/my-incidents':'My Incidents','/lost-found':'Lost & Found','/analytics':'Security Analytics','/reports':'Security Reports','/help':'Help & Guide','/accounts':'User Accounts'} as Record<string,string>)[location.pathname]||'Dashboard';document.title=`CampusGuard | ${title}`},[location.pathname])
   useEffect(()=>{
     if(!drawer||!mobile)return
     const overflow=document.body.style.overflow,opener=menu.current
@@ -74,7 +87,10 @@ function Shell(){
       <div className="sidebar-footer"><button aria-label="Secure Logout" onClick={()=>{db.logout();navigate('/login',{replace:true})}}><LogOut className="sidebar-icon" aria-hidden="true"/><span className="nav-label">Secure Logout</span></button></div>
     </aside>
     <div className="workspace" inert={mobile&&drawer}><header className="app-header"><button ref={menu} className="menu-button" aria-label="Open navigation" aria-expanded={drawer} aria-controls="main-navigation" onClick={()=>setDrawer(true)}><Menu size={20}/></button><button className="sidebar-toggle" aria-label={collapsed?'Expand sidebar':'Collapse sidebar'} aria-expanded={!collapsed} aria-controls="main-navigation" onClick={()=>setCollapsed(value=>!value)}>{collapsed?<PanelLeftOpen size={20}/>:<PanelLeftClose size={20}/>}</button><div className="brand"><div><strong>CampusGuard</strong><small>University Security Office MIS</small></div></div><div className="account"><div className="avatar" aria-hidden="true">{initials}</div><div className="identity"><strong title={user.name}>{user.name}</strong><small>{user.role}</small></div></div></header>
-    <main id="main-content" ref={main} tabIndex={-1}>{location.state?.accessDenied&&<p className="route-notice" role="status">This page is available to the Security Head. Your authorized dashboard is shown below.</p>}<Outlet/></main></div></div>
+    <main id="main-content" ref={main} tabIndex={-1}>{location.state?.accessDenied&&<p className="route-notice" role="status">Your account does not have access to that page.</p>}<Outlet/></main></div></div>
 }
-export default function App(){return <DemoProvider><BrowserRouter><Suspense fallback={<p className="empty">Loading CampusGuard…</p>}><Routes><Route path="/login" element={<Login/>}/><Route element={<ProtectedShell/>}><Route path="/dashboard" element={<RoleDashboard/>}/><Route path="/visitors" element={<Visitors/>}/><Route path="/lost-found" element={<LostFound/>}/><Route path="/personnel/*" element={<Personnel/>}/><Route path="/incidents" element={<Incidents/>}/><Route path="/analytics" element={<Analytics/>}/><Route path="/reports" element={<Reports/>}/><Route path="/help" element={<Help/>}/><Route path="/accounts" element={<GuardAccounts/>}/><Route path="*" element={<Navigate to="/dashboard" replace/>}/></Route></Routes></Suspense></BrowserRouter></DemoProvider>}
+export default function App(){
+  const [historyOwners]=useState(()=>new Map<string,string>())
+  return <DemoProvider><BrowserRouter><Suspense fallback={<p className="empty">Loading CampusGuard…</p>}><Routes><Route path="/login" element={<Login/>}/><Route element={<ProtectedShell historyOwners={historyOwners}/>}><Route path="/dashboard" element={<RoleDashboard/>}/><Route path="/visitors" element={<Visitors/>}/><Route path="/lost-found" element={<LostFound/>}/><Route path="/personnel/*" element={<Personnel/>}/><Route path="/incidents" element={<Incidents/>}/><Route path="/my-incidents" element={<MyIncidents/>}/><Route path="/analytics" element={<Analytics/>}/><Route path="/reports" element={<Reports/>}/><Route path="/help" element={<Help/>}/><Route path="/accounts" element={<GuardAccounts/>}/><Route path="*" element={<Navigate to="/dashboard" replace/>}/></Route></Routes></Suspense></BrowserRouter></DemoProvider>
+}
 

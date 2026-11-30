@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
-import { incidents as fixtureIncidents, visits as fixtureVisits } from '../src/data/data.ts'
+import { incidents as fixtureIncidents, people as fixturePeople, visits as fixtureVisits } from './fixtures/sample-records.ts'
 import { campusDateTime } from '../src/features/visitors/visitor-data.ts'
 import { upcomingDutyPeriod, weeklyDuties } from '../src/features/personnel/weekly-duty-template.ts'
 import { dutyResponsibility, weeklyDutyGroups } from '../src/features/personnel/weekly-duty-groups.ts'
@@ -74,6 +74,68 @@ try {
   }
   const openPage=async params=>{await command('Page.navigate',params);await pause(100);await ensureHead(params.url)}
   const reloadAsHead=async()=>{const target=await evaluate('location.href');await command('Page.reload');await pause(100);await ensureHead(target)}
+  if(process.argv.includes('--standard')){
+    await command('Page.navigate',{url:new URL('/accounts',baseUrl).href})
+    for(let i=0;i<60;i++){if(await evaluate('!!document.querySelector(".login-panel")'))break;await pause(100)}
+    assert.equal(await evaluate('location.pathname'),'/login')
+    assert.ok(await evaluate('!document.querySelector("[data-demo-role]")'))
+    if(await evaluate('!!document.querySelector(".login-standard-form")')){
+      await setControl('#username','00-00001')
+      await setControl('#current-password','012345')
+      await evaluate('document.querySelector(".login-standard-form").requestSubmit()')
+      assert.equal(await evaluate('location.pathname'),'/login','Ordinary startup does not accept seeded Guard credentials')
+    }else{
+      assert.ok(await evaluate('/initial Security Head (?:setup required|configuration is invalid)/i.test(document.querySelector(".login-form-panel [role=status]").textContent)'))
+      assert.ok(await evaluate('!document.querySelector(".login-panel input")'))
+    }
+    console.log('PASS: standard startup protects direct URLs and offers no credential-free entry')
+  }else if(process.argv.includes('--empty')){
+    const go=async path=>{
+      await evaluate('history.pushState({},"",'+JSON.stringify(path)+');dispatchEvent(new PopStateEvent("popstate"))')
+      await pause(180)
+    }
+    await command('Page.navigate',{url:new URL('/login',baseUrl).href})
+    for(let i=0;i<60;i++){if(await evaluate('!!document.querySelector(".login-panel")'))break;await pause(100)}
+    assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("[data-demo-role]"),button=>button.dataset.demoRole)'),['Security Head','Detachment Officer','Security Guard'])
+    for(const [role,content] of [['Detachment Officer','prepare weekly duty drafts'],['Security Guard','My Security Dashboard']]){
+      await evaluate(`document.querySelector('[data-demo-role="${role}"]').click()`)
+      assert.equal(await evaluate('document.querySelector(".identity small").textContent'),role)
+      assert.ok((await evaluate('document.querySelector("#main-content").textContent')).includes(content))
+      if(role==='Detachment Officer'){
+        await go('/personnel/duty-schedule/new')
+        await evaluate('document.querySelector(".weekly-save-button").click()')
+        assert.equal(await evaluate('document.querySelectorAll(".weekly-record-row").length'),1)
+      }
+      if(role==='Security Guard')assert.ok(await evaluate('document.querySelector(".guard-dashboard").textContent.includes("Authorized gates: None")'))
+      await go('/accounts')
+      assert.equal(await evaluate('location.pathname'),'/dashboard','Demo account cannot access Head-only accounts')
+      await evaluate('document.querySelector(\'[aria-label="Secure Logout"]\').click()')
+      assert.equal(await evaluate('location.pathname'),'/login')
+      assert.equal(await evaluate('document.querySelectorAll("[data-demo-role]").length'),3)
+    }
+    await ensureHead('/dashboard')
+    await go('/personnel/duty-schedule')
+    assert.equal(await evaluate('document.querySelectorAll(".weekly-record-row").length'),1,'The demo Head can open the Officer draft in the same session data')
+    await go('/dashboard')
+    assert.ok(await evaluate('Array.from(document.querySelectorAll(".summary strong")).every(node=>node.textContent==="0")'))
+    for(const path of ['/visitors','/incidents','/lost-found','/personnel','/accounts']){
+      await openPage({url:new URL(path,baseUrl).href})
+      assert.equal(await evaluate('document.querySelectorAll("tbody tr[data-record-id],.account-list li").length'),['/personnel','/accounts'].includes(path)?3:0,path)
+    }
+    await go('/personnel')
+    await evaluate('document.querySelector(".page-heading button").click()')
+    await setControl('dialog [name=uncId]','00-00100')
+    await setControl('dialog [name=name]','Verification Guard')
+    await evaluate('document.querySelector("dialog form").requestSubmit()')
+    await pause(120)
+    assert.ok(await evaluate('!!document.querySelector("tbody tr[data-record-id]")'))
+    await go('/accounts')
+    await evaluate('document.querySelector(".page-heading button").click()')
+    await evaluate('(()=>{const form=document.querySelector("dialog form");form.elements.personId.value=Array.from(form.elements.personId.options).find(option=>option.textContent.includes("00-00100")).value;form.elements.credential.value="012300";form.requestSubmit()})()')
+    await pause(150)
+    assert.ok(await evaluate('document.querySelector(".account-list").textContent.includes("Security Guard")&&document.querySelector(".account-list").textContent.includes("00-00100")'))
+    console.log('PASS: three isolated demo accounts, role dashboards, logout, protected routes, empty operational records, and personnel and account creation')
+  }else{
   const assertCampusOccurrence=async startedAt=>{
     const endedAt=await evaluate('new Date().toISOString()')
     const expected=[startedAt,endedAt].map(instant=>{
@@ -1009,7 +1071,7 @@ try {
       assert.equal(await evaluate('!!document.querySelector("dialog")'),false)
       assert.equal(await evaluate('location.search'),currentState)
     }
-    const searchSelector=path==='lost-found'?'input[placeholder="Search lost and found items..."]':path==='visitors'?'input[placeholder="Search visitors..."]':path==='incidents'?'input[placeholder="Search incidents..."]':'input[placeholder="Search ID, name or position..."]'
+    const searchSelector=path==='lost-found'?'input[placeholder="Search lost and found items..."]':path==='visitors'?'input[placeholder="Search visitors..."]':path==='incidents'?'input[placeholder="Search incidents..."]':'input[placeholder="Search UNC ID, name or position..."]'
     await setControl(searchSelector,'impossible-record-search')
     assert.ok(await evaluate('document.querySelector(".mobile-records").textContent.includes("match your search or filters")'))
     await evaluate('document.querySelector(".mobile-records .empty button").click()')
@@ -1040,7 +1102,7 @@ try {
   await evaluate('document.querySelector("dialog footer button").click()')
 
   await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1080,deviceScaleFactor:1,mobile:false})
-  for(const [path,expected] of [['visitors',visitorCardValues],['incidents',['2','2','13','17']],['lost-found',['5','14','11','0','15']],['personnel',['6','6','4']]]){
+  for(const [path,expected] of [['visitors',visitorCardValues],['incidents',['2','2','13','17']],['lost-found',['5','14','11','0','15']],['personnel',['6',String(fixturePeople.filter(person=>person.status==='Active').length),'4']]]){
     await openPage({url:new URL('/'+path+'?search=unlikely&from=dashboard',baseUrl).href})
     for(let i=0;i<50;i++){if(await evaluate('!!document.querySelector(".operational-cards")'))break;await pause(100)}
     assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".operational-cards strong"),n=>n.textContent)'),expected)
@@ -1123,7 +1185,7 @@ try {
   for(const [path,searchSelector,sortSelector,headerIndex] of [
     ['visitors','input[placeholder="Search visitors..."]','select[aria-label="Sort visitors"]',0],
     ['incidents','input[placeholder="Search incidents..."]','select[aria-label="Incident sort order"]',0],
-    ['personnel','input[placeholder="Search ID, name or position..."]','select[aria-label="Sort personnel"]',0]
+    ['personnel','input[placeholder="Search UNC ID, name or position..."]','select[aria-label="Sort personnel"]',0]
   ]){
     await openPage({url:new URL('/'+path+(path==='visitors'?'?period=All':''),baseUrl).href})
     for(let i=0;i<50;i++){if(await evaluate('!!document.querySelector(".record-pagination")'))break;await pause(100)}
@@ -1148,7 +1210,7 @@ try {
     await setControl('select[aria-label="Records per page"]','25')
     if(path==='personnel'){
       await evaluate('Array.from(document.querySelectorAll("button")).find(b=>b.textContent==="Grid").click()')
-      assert.equal(await evaluate('document.querySelectorAll(".personnel-card").length'),8)
+      assert.equal(await evaluate('document.querySelectorAll(".personnel-card").length'),fixturePeople.length)
     }
     await setControl(searchSelector,'nothing-matches-test')
     assert.ok(await evaluate('document.querySelector(".record-empty").textContent.includes("match your search")'))
@@ -1311,7 +1373,7 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".summary strong")[2].textContent'),'4')
   await openPage({url:new URL('/personnel',baseUrl).href})
   for(let i=0;i<50;i++){if(await evaluate('document.querySelector("h1")?.textContent === "Security Personnel"'))break;await pause(100)}
-  assert.equal(await evaluate('document.querySelectorAll("tbody tr[data-record-id]").length'),8)
+  assert.equal(await evaluate('document.querySelectorAll("tbody tr[data-record-id]").length'),fixturePeople.length)
   const personnelPhotoButton=label=>evaluate(`Array.from(document.querySelectorAll('dialog button')).find(button=>button.textContent===${JSON.stringify(label)}).click()`)
   const portrait='<svg xmlns="http://www.w3.org/2000/svg" width="240" height="400"><rect width="240" height="400" fill="#243f61"/></svg>'
   async function personnelPhoto(inputSelector, contents, mime='image/svg+xml'){
@@ -1322,7 +1384,7 @@ try {
   for(const width of [375,1440]){
     await command('Emulation.setDeviceMetricsOverride',{width,height:700,deviceScaleFactor:1,mobile:width===375})
     await pause(120)
-    assert.ok(await evaluate('(()=>{const modal=document.querySelector("dialog"),form=modal.querySelector(".personnel-register-new"),footer=form.querySelector("footer"),avatar=form.querySelector(".photo-attachment-avatar"),save=footer.querySelector("[type=submit]"),button=save.getBoundingClientRect();return form.querySelector("h3").textContent==="Personal Information"&&footer.textContent.includes("Personnel ID is generated on save.")&&getComputedStyle(footer).position==="sticky"&&avatar.offsetWidth===avatar.offsetHeight&&button.bottom<=innerHeight&&modal.scrollWidth<=modal.clientWidth})()'))
+    assert.ok(await evaluate('(()=>{const modal=document.querySelector("dialog"),form=modal.querySelector(".personnel-register-new"),footer=form.querySelector("footer"),avatar=form.querySelector(".photo-attachment-avatar"),save=footer.querySelector("[type=submit]"),button=save.getBoundingClientRect();return form.querySelector("h3").textContent==="Personal Information"&&form.querySelector("input[name=uncId]").required&&form.querySelector("input[name=uncId]").placeholder==="e.g. 23-44332"&&!!(form.querySelector("input[name=uncId]").compareDocumentPosition(form.querySelector("input[name=name]")) & Node.DOCUMENT_POSITION_FOLLOWING)&&getComputedStyle(footer).position==="sticky"&&avatar.offsetWidth===avatar.offsetHeight&&button.bottom<=innerHeight&&modal.scrollWidth<=modal.clientWidth})()'))
   }
   await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false})
 
@@ -1330,8 +1392,8 @@ try {
   assert.ok(await evaluate('!document.querySelector("dialog input[capture]")'))
   await personnelPhotoButton('Upload Photo')
   assert.equal(await evaluate('window.personnelPicker'),'picker')
-  await evaluate(`(()=>{const f=document.querySelector('dialog form');f.elements.namedItem('name').value='Sample Guard';f.elements.namedItem('contact').value='0917 555 0123';f.requestSubmit()})()`)
-  assert.equal(await evaluate('document.querySelectorAll("tbody tr[data-record-id]").length'),9)
+  await evaluate(`(()=>{const f=document.querySelector('dialog form');f.elements.uncId.value='00-00101';f.elements.namedItem('name').value='Sample Guard';f.elements.namedItem('contact').value='0917 555 0123';f.requestSubmit()})()`)
+  assert.equal(await evaluate('document.querySelectorAll("tbody tr[data-record-id]").length'),10)
   await evaluate('document.querySelector("button[aria-label=\'View profile for Sample Guard\']").click()')
   assert.equal(await evaluate('document.querySelector(".personnel-profile-contact dd").textContent'),'0917 555 0123')
   await personnelPhotoButton('Assignments')
@@ -1345,6 +1407,7 @@ try {
   await evaluate('document.querySelector(".page-heading button").click()')
   await personnelPhoto('dialog input[type=file]:not([capture])',portrait)
   await waitForLost('!!document.querySelector(".personnel-photo-preview")')
+  await setControl('dialog [name=uncId]','00-00102')
   await evaluate('document.querySelector("dialog input[name=name]").value="Photo Test Guard";document.querySelector("dialog form").requestSubmit()')
   await evaluate('document.querySelector("button[aria-label=\'View profile for Photo Test Guard\']").click()')
   assert.ok(await evaluate('!!document.querySelector(".personnel-profile-identity img")'))
@@ -1401,7 +1464,7 @@ try {
   assert.ok(await evaluate('document.querySelector(".record-pagination").textContent.includes("Page 2")'))
   await setControl('select[aria-label="Activity category"]','Personnel changes')
   assert.ok(await evaluate('document.querySelector(".record-pagination").textContent.includes("Page 1")'))
-  await setControl('select[aria-label="Activity personnel"]','ACCOUNT-HEAD')
+  await setControl('select[aria-label="Activity personnel"]','PERSON-HEAD')
   await setControl('select[aria-label="Activity date"]',currentVisitorDate)
   await setControl(activitySearch,'Test Post D')
   assert.equal(await evaluate('document.querySelectorAll(".activity-history-table tbody tr[data-record-id]").length'),1)
@@ -1728,7 +1791,7 @@ try {
     }
   }
   assert.equal(exceptions.length,0,'No browser runtime exceptions')
-  for(const [path,title] of [['visitors','Gate & Visitor Management'],['lost-found','Lost & Found'],['personnel','Security Personnel'],['personnel/duty-schedule/selected-shift','Personnel Assignments'],['personnel/campus-posts','Personnel Assignments'],['personnel/activity-history','Security Personnel'],['incidents','Incidents'],['analytics','Security Analytics'],['reports','Security Reports'],['accounts','Guard Accounts'],['help','Help & Guide']]){
+  for(const [path,title] of [['visitors','Gate & Visitor Management'],['lost-found','Lost & Found'],['personnel','Security Personnel'],['personnel/duty-schedule/selected-shift','Personnel Assignments'],['personnel/campus-posts','Personnel Assignments'],['personnel/activity-history','Security Personnel'],['incidents','Incidents'],['analytics','Security Analytics'],['reports','Security Reports'],['accounts','User Accounts'],['help','Help & Guide']]){
     await openPage({url:new URL(`/${path}`,baseUrl).href})
     for(let i=0;i<50;i++){if(await evaluate(`document.querySelector('h1')?.textContent === ${JSON.stringify(title)}`))break;await pause(100)}
     if(path==='analytics')await evaluate('document.querySelector(".analytics-data summary").click()')
@@ -1764,28 +1827,38 @@ try {
   await spa('/personnel')
   await evaluate('document.querySelector(".page-heading button").click()')
   await setControl('dialog [name=name]','  CARLOS  Ignacio Santos ')
-  assert.ok(await evaluate('document.querySelector("#personnel-name-warning").textContent.includes("SEC-001")'))
+  assert.ok(await evaluate('document.querySelector("#personnel-name-warning").textContent.includes("00-00001")'))
   await setControl('dialog [name=designation]','LSPO')
   await setControl('dialog [name=organizationalResponsibility]','Agency Area Supervisor')
+  for(const id of ['', '   ']){
+    await setControl('dialog [name=uncId]',id)
+    await personnelAction('Save Personnel',topPersonnelDialog)
+    assert.ok(await evaluate('!document.querySelector("dialog [name=uncId]").validity.valid'))
+    assert.equal(await evaluate('document.querySelectorAll(".directory-table tbody [data-record-id]").length'),fixturePeople.length)
+  }
+  await setControl('dialog [name=uncId]','00-00007')
   await personnelAction('Save Personnel',topPersonnelDialog)
-  assert.ok(await evaluate('document.querySelector("[data-record-id=SEC-009]").textContent.includes("LSPO")'))
+  assert.ok(await evaluate('document.querySelector("dialog [role=alert]").textContent.includes("already in use")'))
+  await setControl('dialog [name=uncId]','00-00103')
+  await personnelAction('Save Personnel',topPersonnelDialog)
+  const registeredId=await evaluate('[...document.querySelectorAll(".directory-table tbody [data-record-id]")].find(row=>row.textContent.includes("00-00103")&&row.textContent.includes("LSPO")).dataset.recordId')
   await setControl('select[aria-label="Personnel designation"]','LSPO')
   assert.equal(await evaluate('new URLSearchParams(location.search).get("designation")'),'LSPO')
   assert.equal(await evaluate('document.querySelectorAll(".directory-table tbody [data-record-id]").length'),1)
   await personnelAction('Clear filters')
-  await setControl('input[aria-label="Search ID, name or position..."]','agency area supervisor')
-  assert.equal(await evaluate('document.querySelector(".directory-table tbody [data-record-id]").dataset.recordId'),'SEC-009')
-  await setControl('input[aria-label="Search ID, name or position..."]','LSPO')
-  assert.equal(await evaluate('document.querySelector(".directory-table tbody [data-record-id]").dataset.recordId'),'SEC-009')
+  await setControl('input[aria-label="Search UNC ID, name or position..."]','agency area supervisor')
+  assert.equal(await evaluate('document.querySelector(".directory-table tbody [data-record-id]").dataset.recordId'),registeredId)
+  await setControl('input[aria-label="Search UNC ID, name or position..."]','LSPO')
+  assert.equal(await evaluate('document.querySelector(".directory-table tbody [data-record-id]").dataset.recordId'),registeredId)
   await personnelAction('Clear filters')
   await personnelRow('SEC-001')
   assert.ok(await evaluate('document.querySelector(".personnel-profile-facts").textContent.includes("Not specified")'))
   await personnelAction('Edit Profile',topPersonnelDialog)
-  assert.equal(await evaluate('!!document.querySelector("dialog input[readonly][value=SEC-001]")'),true)
+  assert.equal(await evaluate('document.querySelector("dialog input[name=uncId]").value==="00-00001"'),true)
   await setControl('dialog [name=name]',' RAMON Dante  Mendoza ')
-  assert.ok(await evaluate('document.querySelector("#personnel-name-warning").textContent.includes("SEC-002")'))
+  assert.ok(await evaluate('document.querySelector("#personnel-name-warning").textContent.includes("00-00002")'))
   await setControl('dialog [name=name]','Carlos Ignacio Santos')
-  assert.ok(await evaluate('!document.querySelector("#personnel-name-warning").textContent.includes("SEC-001")'))
+  assert.ok(await evaluate('!document.querySelector("#personnel-name-warning").textContent.includes("00-00001")'))
   await setControl('dialog [name=name]','Discarded personnel draft')
   const escapePersonnel=async()=>{for(const type of ['keyDown','keyUp'])await command('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27})}
   const backdropPersonnel=async()=>{for(const type of ['mousePressed','mouseReleased'])await command('Input.dispatchMouseEvent',{type,x:1,y:1,button:'left',clickCount:1})}
@@ -1805,9 +1878,13 @@ try {
   assert.equal(await evaluate('document.querySelector("dialog h2").textContent'),'Personnel Profile')
   await personnelAction('Edit Profile',topPersonnelDialog)
   await personnelAction('Save Changes',topPersonnelDialog)
+  await personnelAction('Edit Profile',topPersonnelDialog)
+  await setControl('dialog [name=uncId]','00-00002')
+  await personnelAction('Save Changes',topPersonnelDialog)
+  assert.ok(await evaluate('document.querySelector("dialog [role=alert]").textContent.includes("already in use")'))
+  await setControl('dialog [name=uncId]','00-00901')
   for(const [field,value] of [['name','Carlos Santos'],['contact','0917 555 4567'],['position','Security Guard'],['designation','SPO'],['organizationalResponsibility','Detachment Commander']]){
     assert.ok(await evaluate('!!document.querySelector("dialog")'))
-    if(field==='name')await personnelAction('Edit Profile',topPersonnelDialog)
     await setControl('dialog [name='+field+']',value)
   }
   for(const width of [375,768,1440]){
@@ -1816,12 +1893,14 @@ try {
     assert.ok(await evaluate('(()=>{const table=document.querySelector(".personnel-directory .table-scroll");return table.scrollWidth<=table.clientWidth})()'),'Directory has no horizontal scrolling at '+width)
   }
   await evaluate('document.querySelector("dialog form").requestSubmit();document.querySelector("dialog form").requestSubmit()')
-  assert.ok(await evaluate('["Carlos Santos","0917 555 4567","Security Guard","SPO","Detachment Commander","SEC-001"].every(value=>document.querySelector(".personnel-profile-facts").textContent.includes(value))'))
+  assert.ok(await evaluate('["Carlos Santos","0917 555 4567","Security Guard","SPO","Detachment Commander","00-00901"].every(value=>document.querySelector(".personnel-profile-facts").textContent.includes(value))'))
   assert.ok(await evaluate('document.querySelector("[data-record-id=SEC-001]").textContent.includes("Carlos Santos")'))
   await personnelClose()
+  await spa('/accounts')
+  assert.ok(await evaluate('document.querySelector(".account-list").textContent.includes("00-00901")'))
   await scheduleSlot('2026-09-02')
   assert.equal(await evaluate('document.querySelectorAll("[data-deployment-row]").length'),1,'Profile edits preserve legacy assignments')
-  await spa('/personnel?date=2026-10-19&search=SEC-001')
+  await spa('/personnel?date=2026-10-19&search=00-00901')
   await personnelRow('SEC-001')
   await evaluate(`(()=>{
     window.personnelRealDate=Date
@@ -1840,7 +1919,7 @@ try {
   await personnelClose()
   await scheduleSlot('2026-10-19')
   assert.equal(await evaluate('document.querySelectorAll("[data-deployment-row]").length'),6,'Deactivation preserves recorded deployment')
-  await spa('/personnel?date=2026-10-19&search=SEC-001')
+  await spa('/personnel?date=2026-10-19&search=00-00901')
   await personnelRow('SEC-001')
   await personnelAction('Reactivate Personnel',topPersonnelDialog)
   await personnelAction('Confirm Reactivation',topPersonnelDialog)
@@ -1851,7 +1930,8 @@ try {
   await setControl('select[aria-label="Activity category"]','Personnel changes')
   assert.equal(await evaluate('Array.from(document.querySelectorAll(".activity-history-table tbody tr")).filter(row=>row.textContent.includes("Personnel profile updated")).length'),1)
   assert.ok(await evaluate('["Personnel registered","Personnel deactivated","Personnel reactivated"].every(event=>document.querySelector(".activity-history-table").textContent.includes(event))'))
-  console.log('PASS: personnel registration and editing, duplicate warnings, directory search and filters, draft and status confirmation, legacy assignment history, and responsive focus.')
+  assert.ok(await evaluate('document.querySelector(".activity-history-table").textContent.includes("UNC ID Number changed from 00-00001 to 00-00901")'))
+  console.log('PASS: UNC ID validation and corrections, personnel registration and editing, duplicate warnings, directory search and filters, draft and status confirmation, legacy assignment history, and responsive focus.')
   await spa('/personnel/duty-schedule')
   assert.ok(await evaluate('document.querySelector(".weekly-records").textContent.includes("No weekly schedules yet")'))
   assert.deepEqual(await evaluate('[...document.querySelectorAll(".personnel-tabs a")].map(link=>link.textContent)'),['Personnel','Duty Schedule','Personnel Assignments','Activity History'])
@@ -1906,10 +1986,10 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".weekly-group-heading button[aria-expanded=false]").length'),7)
   await groupsAction('Expand All')
   await waitForLost(panelShown)
-  await setControl(searchPersonnel,'SEC-008')
+  await setControl(searchPersonnel,'00-00008')
   assert.ok(await evaluate('!document.querySelector(".weekly-personnel-list button")'),'Inactive personnel are excluded')
-  await setControl(searchPersonnel,'SEC-001 SPO')
-  assert.ok(await evaluate(personButton('SEC-001')+'.textContent.includes("SEC-001 · SPO")'))
+  await setControl(searchPersonnel,'00-00901 SPO')
+  assert.ok(await evaluate(personButton('SEC-001')+'.textContent.includes("00-00901 · SPO")'))
   await evaluate(personButton('SEC-001')+'.focus()')
   await weeklyKey('Enter',13)
   await focusAssignment(1)
@@ -1953,7 +2033,7 @@ try {
   await evaluate(personButton('SEC-001')+'.click()')
   await focusAssignment(4)
   await evaluate(assignButton(4)+'.click()')
-  await setControl(searchPersonnel,'SEC-002')
+  await setControl(searchPersonnel,'00-00002')
   assert.ok(await evaluate('document.querySelector(".weekly-target-note").textContent.includes("2 PM–10 PM")'))
   await evaluate(personButton('SEC-002')+'.click()')
   assert.deepEqual(await evaluate(`[3,4].map(number=>document.querySelector('[data-duty-number="'+number+'"] .weekly-assigned-name').textContent.split(' ')[0])`),['Carlos','Ramon'])
@@ -1967,7 +2047,7 @@ try {
   await waitForLost(`document.activeElement===${removeEarlyRfid}`)
   await weeklyToolbarAction('Undo')
   await weeklyToolbarAction('Undo')
-  await setControl(searchPersonnel,'SEC-001 SPO')
+  await setControl(searchPersonnel,'00-00901 SPO')
   await setControl(rosterFilter,'Unassigned duties')
   assert.equal(await evaluate('document.querySelectorAll(".weekly-duty-table tbody tr").length'),22)
   await setControl(rosterFilter,'Night shift')
@@ -1982,7 +2062,7 @@ try {
   assert.ok(await evaluate('!document.querySelector("#weekly-personnel")'))
   await weeklyToolbarAction('Show Personnel')
   await waitForLost(panelShown)
-  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(searchPersonnel)}).value`),'SEC-001 SPO')
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(searchPersonnel)}).value`),'00-00901 SPO')
   await setControl(searchPersonnel,'')
   await personnelAction('Assigned','.weekly-personnel-tools')
   assert.equal(await evaluate('document.querySelectorAll(".weekly-personnel-list button").length'),1)
@@ -2024,7 +2104,7 @@ try {
     if(width===375){
       await weeklyToolbarAction('Show Personnel')
       await waitForLost(drawerShown)
-      await setControl(searchPersonnel,'SEC-002')
+      await setControl(searchPersonnel,'00-00002')
       await evaluate(personButton('SEC-002')+'.click()')
       await waitForLost('!'+drawerShown)
       await focusAssignment(22)
@@ -2129,7 +2209,7 @@ try {
   assert.ok(await evaluate('document.querySelector(".deployment-count").textContent.includes("1 assigned · 28 vacant")'))
   assert.ok(await evaluate(`document.querySelector('[data-deployment-row="2026-10-25-2"]').textContent.includes('Mendoza')`))
   await evaluate('document.querySelector("[data-deployment-row] td a").click()')
-  assert.ok(await evaluate('document.querySelector("dialog").textContent.includes("SEC-002")'))
+  assert.ok(await evaluate('document.querySelector("dialog").textContent.includes("00-00002")'))
   await personnelAction('Assignments','dialog')
   await personnelAction('View Assignments','dialog footer')
   assert.equal(await evaluate('new URLSearchParams(location.search).get("person")'),'SEC-002')
@@ -2207,6 +2287,7 @@ try {
   assert.equal(exceptions.length,0,'No runtime exceptions across modules')
   assert.deepEqual(failedScripts,[],'No failed JavaScript module requests')
   console.log('PASS: dashboard cards/alerts, source presets, URL filters and Back/Forward, recent logbooks and record dialogs, quick actions and missing records; synchronized operational totals; analytics and report workflows; sidebar collapse/expansion, drawer focus containment and Escape, animated modal dismissal and focus restoration, reduced motion, keyboard navigation and 44px dashboard targets; responsive layouts from 320px to 1920px.')
+  }
 } finally {
   socket?.close()
   browser.kill()

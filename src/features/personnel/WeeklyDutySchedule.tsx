@@ -95,7 +95,7 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
   const [assignments,setAssignments]=useState<{selections:Record<number,DutySelection>;undo:AssignmentChange[]}>(()=>({
     selections:Object.fromEntries(draft?.duties.flatMap(duty=>duty.personnel?[[duty.number,duty.personnel]]:[])??[]),undo:[],
   }))
-  const [showSaveError,setShowSaveError]=useState(false)
+  const [showSaveError,setShowSaveError]=useState<false|'period'|'selection'>(false)
   const [showPreview,setShowPreview]=useState(false)
   const [filter,setFilter]=useState('All duties')
   const [expandedGroups,setExpandedGroups]=useState(()=>new Set(weeklyDutyGroups.map(group=>group.id)))
@@ -113,6 +113,8 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
   const overlaps=overlappingDrafts(weeklyDrafts,period,draft?.id)
   const duplicate=overlaps.find(row=>row.start===period.start&&row.end===period.end)
   const active=people.filter(person=>person.status==='Active')
+  const peopleById=new Map(people.map(person=>[person.id,person]))
+  const unavailableSelections=Object.values(selections).filter(person=>peopleById.get(person.id)?.status!=='Active')
   const selectedPerson=active.find(person=>person.id===personId)
   const selectedDuty=duties.find(duty=>duty.number===target)
   const selectedGroup=weeklyDutyGroups.find(group=>group.slots.some(number=>number===target))
@@ -135,7 +137,7 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
   const visiblePeople=peopleWithDuties.filter(({person,duties})=>
     (personFilter==='All'||(personFilter==='Assigned')===!!duties.length)&&
     search.trim().toLowerCase().split(/\s+/).every(term=>
-      `${person.name} ${person.id} ${person.designation??''}`.toLowerCase().includes(term)))
+      `${person.name} ${person.uncId} ${person.designation??''}`.toLowerCase().includes(term)))
   const assignedPeople=peopleWithDuties.filter(({duties})=>!!duties.length).length
 
   useEffect(()=>{
@@ -260,13 +262,16 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
   function save(){
     if(saving.current)return
     if(!validWeeklyPeriod(period)||duplicate){
-      setShowSaveError(true)
+      setShowSaveError('period')
       requestAnimationFrame(()=>workspace.current?.querySelector<HTMLElement>('.weekly-save-feedback')?.focus())
       return
     }
+    if(!saveWeeklyDraft({...period,id:draft?.id??crypto.randomUUID(),updatedAt:new Date().toISOString(),
+      duties:duties.map(duty=>({...duty,personnel:selections[duty.number]}))})){
+      setShowSaveError('selection')
+      return
+    }
     saving.current=true
-    saveWeeklyDraft({...period,id:draft?.id??crypto.randomUUID(),updatedAt:new Date().toISOString(),
-      duties:duties.map(duty=>({...duty,personnel:selections[duty.number]}))})
     navigate(weeklySchedulePath,{replace:true,state:{savedDraft:true}})
   }
 
@@ -279,7 +284,7 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
         <span className="weekly-duty-hours">{formatDutyTour(selectedDuty)}{selectedDuty.end<selectedDuty.start?' · Ends next day':''}</span>
       </div>}
       <label className="search-box"><Search size={16} aria-hidden="true"/><input ref={personnelSearch} type="search" value={search}
-        aria-label="Search personnel" placeholder="Search name, ID or designation" onChange={event=>setSearch(event.target.value)}/></label>
+        aria-label="Search personnel" placeholder="Search name, UNC ID or designation" onChange={event=>setSearch(event.target.value)}/></label>
       <Segments label="Filter personnel" options={['All','Unassigned','Assigned']} value={personFilter} change={setPersonFilter}/>
       <p className="muted">{active.length-assignedPeople} unassigned in this roster</p>
     </div>
@@ -288,7 +293,7 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
         <button type="button" data-person-id={person.id} aria-pressed={personId===person.id}
           onClick={()=>choosePerson(person)}>
           <strong>{person.name}</strong>
-          <small>{person.id}{person.designation?` · ${person.designation}`:''}</small>
+          <small>{person.uncId}{person.designation?` · ${person.designation}`:''}</small>
           {duties.length?duties.map(duty=><span className="weekly-person-duty" key={duty.number}>
             {duty.name} · {formatDutyTour(duty)}{duty.end<duty.start?' · Ends next day':''}
           </span>):<span className="weekly-person-unassigned">Unassigned in this roster</span>}
@@ -386,7 +391,10 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
                     {duty.end<duty.start&&<small className="muted">Ends next day</small>}
                   </td>
                   <td role="cell" className="weekly-duty-personnel">{selections[duty.number]?<div className="weekly-assigned-person">
-                    <span className="weekly-assigned-name">{selections[duty.number].name}</span>
+                    <div><span className="weekly-assigned-name">{selections[duty.number].name}</span>
+                      {peopleById.get(selections[duty.number].id)?.status!=='Active'&&<small className="muted block">
+                        {peopleById.has(selections[duty.number].id)?'Inactive personnel':'Personnel unavailable'}
+                      </small>}</div>
                     <button type="button" className="weekly-remove-button" data-duty={duty.number} title="Remove assignment"
                       aria-label={`Remove assignment: ${slotLabel}`} onClick={()=>remove(duty.number)}><X size={16} aria-hidden="true"/></button>
                     </div>:target===duty.number?
@@ -410,8 +418,10 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
       </div>
       <div className="weekly-footer">
         {showSaveError?<p className="error-text weekly-save-feedback" role="alert" tabIndex={-1}>
-          {duplicate?<>A draft already covers these dates. <Link to={weeklyDraftPath+duplicate.id}>Open existing draft</Link></>:'Enter valid coverage dates with the end on or after the start.'}
+          {showSaveError==='selection'?'The draft could not be saved. Review newly selected personnel and try again.':
+            duplicate?<>A draft already covers these dates. <Link to={weeklyDraftPath+duplicate.id}>Open existing draft</Link></>:'Enter valid coverage dates with the end on or after the start.'}
         </p>:overlaps.length>0&&<p className="muted weekly-save-feedback" role="status">This period overlaps {duplicate?'an existing draft with the same dates.':'another draft. You can still save it.'}</p>}
+        {!!unavailableSelections.length&&<p className="muted" role="status">This draft retains inactive or unavailable personnel assignments. Review them before using the schedule.</p>}
         <p className="muted">Saved drafts reset on refresh.</p>
         <div className="weekly-footer-actions">
           <button type="button" className="outline" onClick={()=>setShowPreview(true)}><FileText size={15} aria-hidden="true"/>Preview Schedule</button>

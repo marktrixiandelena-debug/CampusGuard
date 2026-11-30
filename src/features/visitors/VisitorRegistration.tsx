@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { useDemo } from '../../app/store'
+import { hasPermission } from '../auth/auth-data'
 import { Field, Footer, Modal } from '../../shared/ui/ui'
 import { ArrowLeft, ArrowRight, Search, ShieldCheck, UserPlus, UserRound } from 'lucide-react'
 import { matchingVisitors, visitorIdTypes, visitorName } from './visitor-data'
@@ -10,6 +11,7 @@ import './visitor-registration.css'
 export default function VisitorRegistration({initialGate,close,complete}:{initialGate:string;close:()=>void;complete:(message:string)=>void}){
   const db=useDemo()
   const gates=db.currentUser?.gates||[]
+  const fullLookup=hasPermission(db.currentUser,'visitors.identity.lookup.all')
   const [form,setForm]=useState<CheckInInput>({firstName:'',middleName:'',lastName:'',idType:'',purpose:'',idDeposited:'',gate:initialGate,identityVerified:false})
   const [query,setQuery]=useState(''),[open,setOpen]=useState(false),[active,setActive]=useState(-1)
   const [mode,setMode]=useState<'new'|'returning'|null>(null)
@@ -90,7 +92,7 @@ export default function VisitorRegistration({initialGate,close,complete}:{initia
         </div>:<>
           <div className="visitor-kiosk-path"><strong>{mode==='new'?<UserPlus size={20} aria-hidden="true"/>:<Search size={20} aria-hidden="true"/>}{mode==='new'?'New Visitor':'Returning Visitor'}</strong><button type="button" className="text-button" disabled={busy} onClick={()=>chooseMode(null)}><ArrowLeft size={16} aria-hidden="true"/>Change visitor type</button></div>
           {mode==='returning'&&!form.profileId&&<section className="visitor-kiosk-search">
-            <h3>Find the returning visitor</h3><p>Search by name, then select the correct person. Similar names are listed separately.</p>
+            <h3>Find the returning visitor</h3><p>{fullLookup?'Search by name, then select the correct person. Similar names are listed separately.':'Search by name. Results cover returning visitors with an entry at one of your authorized gates.'}</p>
             <div ref={searchArea} className="visitor-autocomplete" onBlur={event=>{if(event.relatedTarget&&!event.currentTarget.contains(event.relatedTarget as Node))setOpen(false)}}>
               <Field label="Search Existing Visitor"><input id="visitor-profile-search" ref={searchInput} type="text" autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={expanded} aria-controls={expanded?'visitor-profile-suggestions':undefined} aria-activedescendant={activeOptionId?'visitor-option-'+activeOptionId:undefined} value={query} onChange={event=>{setQuery(event.target.value);setActive(-1);setOpen(true)}} onFocus={()=>setOpen(true)} onKeyDown={searchKeys} placeholder="Type at least 2 characters"/></Field>
               {expanded&&<><ul id="visitor-profile-suggestions" role="listbox" aria-label="Matching visitor profiles">{matches.map((profile,index)=><li id={'visitor-option-'+profile.id} role="option" aria-selected={active===index} key={profile.id} onMouseDown={event=>event.preventDefault()} onClick={()=>select(profile)}><strong>{visitorName(profile)}</strong><small>{profile.id} &middot; {profile.idType}</small></li>)}</ul>{!matches.length&&<div className="visitor-no-match" role="status"><strong>No matching visitors found.</strong><p>Check the spelling or record this person as a new visitor.</p><button className="outline" type="button" onClick={()=>chooseMode('new')}>Record as new visitor</button></div>}</>}

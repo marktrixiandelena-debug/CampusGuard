@@ -4,9 +4,10 @@ import './photo-attachment.css'
 
 type CameraState = 'closed' | 'requesting' | 'live' | 'review' | 'error'
 
-export function PhotoAttachment({label,photo,loading,error,onSelect,onRemove,onPreviewError,previewClass='upload-preview',compact=false}:{
+export function PhotoAttachment({label,photo,loading,error,onSelect,onRemove,onPreviewError,isCurrentSession,previewClass='upload-preview',compact=false}:{
   label:string;photo?:string;loading:boolean;error:string;onSelect:(file:File)=>void;onRemove:()=>void
   onPreviewError?:()=>void;previewClass?:string;compact?:boolean
+  isCurrentSession:()=>boolean
 }){
   const cameraButton=useRef<HTMLButtonElement>(null),picker=useRef<HTMLInputElement>(null)
   const video=useRef<HTMLVideoElement>(null),stream=useRef<MediaStream|null>(null),attempt=useRef(0)
@@ -40,6 +41,7 @@ export function PhotoAttachment({label,photo,loading,error,onSelect,onRemove,onP
     cameraButton.current?.focus()
   }
   async function startCamera(){
+    if(!isCurrentSession())return
     const request=++attempt.current
     stopStream()
     clearStill()
@@ -47,7 +49,7 @@ export function PhotoAttachment({label,photo,loading,error,onSelect,onRemove,onP
     setCamera('requesting')
     try{
       const result=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false})
-      if(request!==attempt.current){
+      if(request!==attempt.current||!isCurrentSession()){
         result.getTracks().forEach(track=>track.stop())
         return
       }
@@ -55,14 +57,14 @@ export function PhotoAttachment({label,photo,loading,error,onSelect,onRemove,onP
       const track=result.getVideoTracks()[0]
       if(!track||track.readyState==='ended')throw new DOMException('Camera unavailable','NotFoundError')
       track.addEventListener('ended',()=>{
-        if(request!==attempt.current)return
+        if(request!==attempt.current||!isCurrentSession())return
         stopStream()
         setCameraError('The camera disconnected. Try again or upload a photo.')
         setCamera('error')
       },{once:true})
       setCamera('live')
     }catch(error){
-      if(request!==attempt.current)return
+      if(request!==attempt.current||!isCurrentSession())return
       stopStream()
       setCameraError(error instanceof DOMException&&error.name==='NotAllowedError'?
         'Camera permission was denied. Allow camera access or upload a photo.':
@@ -72,7 +74,7 @@ export function PhotoAttachment({label,photo,loading,error,onSelect,onRemove,onP
   }
   function capture(){
     const frame=video.current
-    if(!ready||!frame?.videoWidth||!frame.videoHeight)return
+    if(!isCurrentSession()||!ready||!frame?.videoWidth||!frame.videoHeight)return
     const request=++attempt.current
     const canvas=document.createElement('canvas')
     const scale=Math.min(1,1600/Math.max(frame.videoWidth,frame.videoHeight))
@@ -84,7 +86,7 @@ export function PhotoAttachment({label,photo,loading,error,onSelect,onRemove,onP
     stopStream()
     setCamera('requesting')
     canvas.toBlob(blob=>{
-      if(request!==attempt.current)return
+      if(request!==attempt.current||!isCurrentSession())return
       if(!blob){setCameraError('Could not capture a photo. Try again or upload a photo.');setCamera('error');return}
       const file=new File([blob],'camera-photo.jpg',{type:'image/jpeg'})
       still.current={file,url:URL.createObjectURL(file)}
@@ -94,6 +96,7 @@ export function PhotoAttachment({label,photo,loading,error,onSelect,onRemove,onP
   }
 
   function attach(file:File){
+    if(!isCurrentSession())return
     if(camera!=='closed')closeCamera()
     onSelect(file)
   }

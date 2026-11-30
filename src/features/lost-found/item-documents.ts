@@ -1,4 +1,6 @@
 import type { Item } from '../../data/data.ts'
+import { hasPermission } from '../auth/auth-data.ts'
+import type { SessionUser } from '../auth/auth-data.ts'
 import { canRelease, isUnresolved, linkedReport } from './item-matching.ts'
 import { isReportDate } from '../reporting/reporting.ts'
 
@@ -13,7 +15,8 @@ export type ItemDocument = {
   createdAt: string
   preparedBy: {id:string;name:string}
 }
-export type NewItemDocument = Omit<ItemDocument,'createdAt'|'preparedBy'>
+export type NewItemDocument = Omit<ItemDocument,'createdAt'|'preparedBy'|'template'> & {template:ItemDocumentTemplate}
+export const ordinaryItemDocumentId=(id:string)=>!!id&&!id.startsWith('TURNOVER-')
 
 export function reciprocalLostReport(items:Item[],found:Item){
   return found.type==='Found'?linkedReport(items,found):undefined
@@ -21,14 +24,14 @@ export function reciprocalLostReport(items:Item[],found:Item){
 
 export function recordItemRelease(state:{items:Item[];itemDocuments:ItemDocument[]},input:{
   itemId:string;recipient:string;location:string;remarks:string;confirmed:boolean;recoverLinked:boolean;formFields?:Readonly<Record<string,string>>
-},actor:{role:string;accountId:string;name:string},at:string,manilaTime:string){
+},actor:SessionUser|null,at:string,manilaTime:string){
   const found=state.items.find(item=>item.id===input.itemId)
   const id='TURNOVER-'+input.itemId
   const recipient=input.recipient.trim(),releaseLocation=input.location.trim()
-  if(actor.role!=='Security Head'||!input.confirmed||!recipient||!releaseLocation||!canRelease(found)||
+  if(!actor||!hasPermission(actor,'lostFound.release')||!input.confirmed||!recipient||!releaseLocation||!canRelease(found)||
     state.itemDocuments.some(document=>document.id===id))return state
   const lost=reciprocalLostReport(state.items,found)
-  if(input.recoverLinked&&!isUnresolved(lost))return state
+  if(input.recoverLinked&&(!isUnresolved(lost)||state.items.some(item=>item.id!==found.id&&item.matchedId===lost?.id)))return state
   const release={at,actorId:actor.accountId,actorName:actor.name}
   const document:ItemDocument={id,itemId:found.id,template:'turnover',revision:1,createdAt:at,
     preparedBy:{id:actor.accountId,name:actor.name},

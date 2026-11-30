@@ -6,11 +6,14 @@ import { upcomingDutyPeriod, weeklyDuties } from '../src/features/personnel/week
 import { weeklyDeployment } from '../src/features/personnel/deployment.ts'
 import { dutyResponsibility, weeklyDutyGroups } from '../src/features/personnel/weekly-duty-groups.ts'
 import { campusDateTime } from '../src/features/visitors/visitor-data.ts'
-import { mockAccounts } from '../src/features/auth/auth-data.ts'
+import { mockAccounts } from './fixtures/sample-records.ts'
 import { itemDocumentPrefill, itemDocumentTemplate, recordItemRelease } from '../src/features/lost-found/item-documents.ts'
 import { buildItemRecord } from '../src/features/lost-found/item-intake.ts'
-import { assignments, incidents, items, overlaps, people, periodMatches, TODAY, visits } from '../src/data/data.ts'
+import { assignments, incidents, items, overlaps, people, periodMatches, TODAY, visits } from './fixtures/sample-records.ts'
+import './verify-rbac-commands.mjs'
 
+assert.ok(people.every(person=>typeof person.uncId==='string'&&person.uncId.startsWith('00-')))
+assert.equal(new Set(people.map(person=>person.uncId)).size,people.length)
 assert.equal(visits.filter(v=>v.date===TODAY&&v.outcome==='Entered').length,19)
 assert.equal(items.filter(i=>i.type==='Found'&&i.status!=='Returned').length,5)
 const lostFormItem=items.find(item=>item.id==='LF-010')
@@ -22,19 +25,26 @@ assert.deepEqual(itemDocumentPrefill(lostFormItem),{
   reportedAt:lostFormItem.date+'T'+lostFormItem.time,lastKnownLocation:lostFormItem.location,reporterName:lostFormItem.reporter,contact:lostFormItem.contact,
 })
 const foundFields=itemDocumentPrefill(foundFormItem)
-const actors={role:'Security Head',actorId:'HEAD',actorName:'Test officer',at:'2026-11-28T01:00:00.000Z'}
+const actors={role:'Security Head',accountId:'HEAD',name:'Test officer',personId:'PERSON-HEAD',gates:[],prepareFormalReport:false}
+const actionAt='2026-11-28T01:00:00.000Z'
 const candidates=[{...lostFormItem,name:'Umbrella',brand:'Demo',model:'U1',color:'Blue'},{...foundFormItem,name:'Umbrella',brand:'Demo',model:'U1',color:'Blue'}]
 assert.ok(matchReasons(...candidates).includes('Same color'))
 const matchChange={id:candidates[0].id,candidateId:candidates[1].id}
-const dismissed=changeItemRecords(candidates,{...matchChange,kind:'dismiss'},actors)
+const dismissed=changeItemRecords(candidates,{...matchChange,kind:'dismiss'},actors,actionAt)
 assert.equal(itemMatchState(dismissed,dismissed[0]),'')
-const confirmed=changeItemRecords(candidates,{...matchChange,kind:'match'},actors)
+const confirmed=changeItemRecords(candidates,{...matchChange,kind:'match'},actors,actionAt)
 assert.equal(itemMatchState(confirmed,confirmed[0]),'Confirmed Match')
 assert.deepEqual(confirmed.map(item=>item.status),['Unresolved','In Custody'])
 assert.ok(!confirmed[1].ownershipVerified)
-assert.equal(changeItemRecords(confirmed,{kind:'recover',id:confirmed[0].id,confirmed:true},actors),confirmed)
-assert.equal(changeItemRecords(candidates,{kind:'recover',id:candidates[0].id,confirmed:false},actors),candidates)
-assert.equal(changeItemRecords(candidates,{kind:'recover',id:candidates[0].id,confirmed:true},actors)[0].status,'Recovered')
+assert.equal(changeItemRecords(confirmed,{kind:'recover',id:confirmed[0].id,confirmed:true},actors,actionAt),confirmed)
+assert.equal(changeItemRecords(candidates,{kind:'recover',id:candidates[0].id,confirmed:false},actors,actionAt),candidates)
+assert.equal(changeItemRecords(candidates,{kind:'recover',id:candidates[0].id,confirmed:true},actors,actionAt)[0].status,'Recovered')
+const oneSided=[candidates[0],{...candidates[1],matchedId:candidates[0].id}]
+assert.equal(changeItemRecords(oneSided,{kind:'recover',id:candidates[0].id,confirmed:true},actors,actionAt),oneSided)
+const historicalReturn=[confirmed[0],{...confirmed[1],status:'Returned'}]
+const historicalRecovery=changeItemRecords(historicalReturn,{kind:'recover',id:confirmed[0].id,confirmed:true},actors,actionAt)
+assert.equal(historicalRecovery[0].status,'Recovered')
+assert.equal(historicalRecovery[1],historicalReturn[1])
 assert.deepEqual(matchReasons({...candidates[0],status:'Recovered'},candidates[1]),[])
 const releaseAt='2026-11-28T01:00:00.000Z'
 const releaseActor={role:'Security Head',accountId:'HEAD',name:'Test officer'}
@@ -100,7 +110,7 @@ const history=combinedPersonnelHistory([legacyActivity],[
 ],[assignedIncident],people,mockAccounts)
 assert.deepEqual(history.map(row=>[row.event,row.date,row.time,row.actorKey]),[
   ['Visitor Check-Out','2026-10-20','00:05:00','SEC-002'],
-  ['Visitor Check-In','2026-10-19','18:00','ACCOUNT-HEAD'],
+  ['Visitor Check-In','2026-10-19','18:00','PERSON-HEAD'],
   ['Roster created','2026-10-19',undefined,'Security Head'],
   ['Assigned to Incident','2026-10-18',assignedIncident.time,'SEC-001'],
 ])

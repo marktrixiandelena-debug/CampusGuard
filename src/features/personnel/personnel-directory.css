@@ -113,5 +113,3 @@ dialog .personnel-assignment-line{display:flex;align-items:flex-start;gap:9px;ma
 .personnel-register-new .field{margin-bottom:12px}
 .personnel-register-new .personnel-dialog-section{margin-top:14px}
 .personnel-register-new .personnel-register-actions{position:sticky;bottom:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;padding:12px 0 0;background:var(--surface);border-top:1px solid var(--border)}
-.personnel-register-actions small{margin-right:auto}
-@media(max-width:480px){.personnel-register-actions small{flex-basis:100%}}

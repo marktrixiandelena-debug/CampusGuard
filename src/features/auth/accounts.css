@@ -41,7 +41,12 @@
 .login-intro{margin:8px 0 0;color:var(--text-secondary);font-size:14px}
 .login-demo-actions{display:grid;gap:10px}
 .login-demo-actions button{width:100%;min-height:48px}
-.login-page button:focus-visible,.guard-accounts :is(button,input,select):focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.login-standard-form{display:grid;gap:16px}
+.login-standard-form .field{margin:0;min-width:0}
+.login-standard-form input{width:100%;min-width:0;min-height:44px;font-size:16px}
+.login-standard-form button{min-height:44px}
+.login-credential-field{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.login-page :is(button,input):focus-visible,.guard-accounts :is(button,input,select):focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 .login-page .login-form-error{
   margin:0 0 10px;padding:8px 10px;border:1px solid var(--danger-border);border-radius:var(--radius-control);
   background:var(--danger-bg);

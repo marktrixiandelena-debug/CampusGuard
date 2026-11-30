@@ -4,6 +4,7 @@ import { useDemo } from '../../app/store'
 import { TODAY } from '../../data/data'
 import { inReportPeriod, sources, isReportDate, shiftReportDate, formatReportDate } from './reporting'
 import { Badge, Empty, Field, Footer, Heading, Modal, Panel, SearchBox, Segments, Select, Tabs } from '../../shared/ui/ui'
+import { canAccessPath } from '../auth/auth-data'
 import { overviewTabs } from '../../app/navigation'
 import { DashboardContext } from '../dashboard/DashboardContext'
 
@@ -110,7 +111,7 @@ export default function Reports(){
   const has=(module:string)=>preview?.included.includes(module)
   const rows=archive.filter(a=>(filter==='All Periods'||a.kind===filter)&&`${a.type} ${a.period}`.toLowerCase().includes(search.toLowerCase()))
 
-  return <><DashboardContext/><Heading title="Security Reports" subtitle="Consolidated security reports and archived summaries" action={<span className="data-badge">ILLUSTRATIVE DATA</span>}/><Tabs rows={overviewTabs}/>
+  return <><DashboardContext/><Heading title="Security Reports" subtitle="Consolidated security reports and archived summaries" action={<span className="data-badge">ILLUSTRATIVE DATA</span>}/><Tabs rows={overviewTabs.filter(tab=>canAccessPath(db.currentUser,tab.to))}/>
     <Panel title="Prepare Security Report" action={<span className="data-badge">PDF · V1 priority</span>}>
       <p className="panel-subtitle">Choose the period and records to include.</p>
       <div className="report-settings">

@@ -7,6 +7,7 @@ import { formatReportDate, isReportDate } from '../reporting/reporting'
 import { weeklyDraftPath } from './WeeklyDutySchedule'
 import { formatDutyTour } from './weekly-duty-template'
 import { validDeploymentTime, weeklyDeployment } from './deployment'
+import { hasPermission } from '../auth/auth-data'
 import { CampusMap, ManageCampusMap } from './CampusMap'
 import './personnel-assignments.css'
 
@@ -43,7 +44,7 @@ export default function PersonnelAssignments(){
     (!legacyShift||(a.start===start&&a.end===end))&&(!time||(a.start<=time&&time<a.end))
   ).map(a=>{
     const person=db.people.find(p=>p.id===a.personId)
-    return {id:a.id,personId:a.personId,name:person?.name??a.personId,designation:person?.designation,
+    return {id:a.id,personId:a.personId,name:person?.name??'Unknown personnel',designation:person?.designation,
       duty:'Guard assignment',hours:formatDutyTour(a),locations:[a.location],
       postIds:db.posts.filter(item=>item.legacyName===a.location).map(item=>item.id)}
   }):(selected?.duties??[]).map(({duty,day,carry})=>{
@@ -52,8 +53,9 @@ export default function PersonnelAssignments(){
       duty:duty.name,description:[duty.designation,duty.details].filter(Boolean).join(' · '),hours:formatDutyTour(duty),
       carry,overnight:duty.end<duty.start,postIds,locations:db.posts.filter(item=>postIds.includes(item.id)).map(item=>item.name)}
   })
+  const uncIds=new Map(db.people.map(person=>[person.id,person.uncId]))
   const personnelMatches=rows.filter(row=>(!personId||row.personId===personId)&&
-    [row.name,row.personId,row.designation].join(' ').toLowerCase().includes(query))
+    [row.name,row.personId?uncIds.get(row.personId):undefined,row.designation].join(' ').toLowerCase().includes(query))
   const atPost=post?rows.filter(row=>row.postIds.includes(post.id)):rows
   const visible=post?personnelMatches.filter(row=>row.postIds.includes(post.id)):personnelMatches
   const matchingPosts=new Set(personnelMatches.flatMap(row=>row.postIds))
@@ -73,7 +75,7 @@ export default function PersonnelAssignments(){
 
   return <section className="deployment">
     <Heading title="Personnel Assignments" subtitle="View planned campus deployment. Scheduled duties do not confirm attendance."
-      action={<button className="outline" type="button" onClick={()=>setManaging(true)}>Manage Map</button>}/>
+      action={hasPermission(db.currentUser,'deployment.map.write')&&<button className="outline" type="button" onClick={()=>setManaging(true)}>Manage Map</button>}/>
     <div className="panel deployment-filters">
       <Field label="Assignment source"><select value={legacy?'legacy':'weekly'} onChange={e=>update({source:e.target.value==='legacy'?'legacy':'',schedule:'',start:'',end:''})}>
         <option value="weekly">Weekly schedules</option><option value="legacy">Legacy assignments</option>
@@ -83,11 +85,11 @@ export default function PersonnelAssignments(){
         <option value="all">All Hours</option><option value="specific">Specific time</option>
       </select></Field>
       {time&&<Field label="Campus time"><input type="time" value={time} onChange={e=>{if(validDeploymentTime(e.target.value))update({time:e.target.value,schedule:''})}}/></Field>}
-      <div className="deployment-search"><SearchBox value={search} change={value=>update({search:value},true)} placeholder="Search name, ID or designation"/></div>
+      <div className="deployment-search"><SearchBox value={search} change={value=>update({search:value},true)} placeholder="Search name, UNC ID or designation"/></div>
       <Field label="Personnel"><select name="person" value={personId} onChange={e=>update({person:e.target.value})}>
         <option value="">All personnel</option>
-        {personId&&!db.people.some(p=>p.id===personId)&&<option value={personId}>{personId}</option>}
-        {db.people.map(person=><option key={person.id} value={person.id}>{person.name} · {person.id}</option>)}
+        {personId&&!db.people.some(p=>p.id===personId)&&<option value={personId}>Unknown personnel</option>}
+        {db.people.map(person=><option key={person.id} value={person.id}>{person.name} · {person.uncId}</option>)}
       </select></Field>
       <Field label="Campus post"><select value={post?.id??''} onChange={e=>update({post:e.target.value})}>
         <option value="">All posts</option>{db.posts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
@@ -129,7 +131,7 @@ export default function PersonnelAssignments(){
         </tr>)}</tbody></table>:<p className="empty">{empty}</p>}
       </section>
     </div>
-    {managing&&<ManageCampusMap close={()=>setManaging(false)}/>}
+    {managing&&hasPermission(db.currentUser,'deployment.map.write')&&<ManageCampusMap close={()=>setManaging(false)}/>}
   </section>
 }
 
