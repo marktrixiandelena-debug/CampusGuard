@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { useCampusDate } from '../../shared/hooks/useCampusDate'
+import { campusDateTime, recordedInstant } from '../visitors/visitor-data'
 import './lost-found-documents.css'
 
 // shortcut: sample fields and Letter sizing are provisional until the original UNC forms are verified.
@@ -110,7 +112,11 @@ export function TurnoverForm({fields={}}:{fields?:Partial<TurnoverFields>}){
     <DocumentField label="Additional Remarks" value={fields.remarks}/>
   </DocumentSheet>
 }
-export function UNCItemForm({template,fields:f}:{template:'lost'|'found'|'turnover';fields:Record<string,string>}){
+export function UNCItemForm({template,fields:f,createdAt}:{template:'lost'|'found'|'turnover';fields:Record<string,string>;createdAt?:string}){
+  const today=useCampusDate()
+  const created=recordedInstant(createdAt)
+  const effectivityDate=createdAt===undefined?today:Number.isFinite(created)?campusDateTime(new Date(created)).date:''
+  const [year,month,day]=effectivityDate.split('-')
   const turnover=template==='turnover', lost=template==='lost'
   const title=turnover?'Turn-over':lost?'Reported Lost':'Reported Found'
   const [reportDate,reportTime]=(f[turnover?'turnoverAt':'reportedAt']??'').split('T')
@@ -154,7 +160,7 @@ export function UNCItemForm({template,fields:f}:{template:'lost'|'found'|'turnov
       </section>
     </div>
     <footer className="lf-unc-footer">
-      <span>Effectivity date: {lost?'06/1/2024':'06/01/2024'}</span>
+      <span>Effectivity date: {effectivityDate?<time dateTime={effectivityDate}>{month}/{day}/{year}</time>:'Not recorded'}</span>
       <span>{lost?'Revision No:':'Revision No.:'} 0</span>
       <span>{lost?'Page No:':'Page No.:'} 1 of 1</span>
     </footer>

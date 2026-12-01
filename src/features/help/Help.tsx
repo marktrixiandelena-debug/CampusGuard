@@ -34,8 +34,8 @@ function helpTopics(user:SessionUser|null,demoMode:boolean):Topic[]{
       steps:monitor?['Open Gate & Visitor to monitor both gates.','Filter by gate, outcome, or period, or search by visit reference.','Open View to see the visit reference, entry and exit information, and status.']:
         visitAccess?[ownDuties?'Select Register Visitor and enter the full name from the physical ID. Select the suggested profile for a returning visitor.':'Select Register Visitor and enter the full name. Select the correct profile if one exists. Confirm a separate profile only after verifying that this is a different person.',
         ownDuties?'Verify the physical ID, enter the visit purpose, and record whether you received the ID. The entry gate comes from your current RFID duty.':'Verify the physical ID, enter the visit purpose, choose the entry gate, and record whether you received the ID.',
-        ownDuties?'Open Visitors Inside and search by name.':'Use Access History to find the visit. Today uses the Asia/Manila date.',ownDuties?'Select Check Out, confirm departure, and mark the ID returned if it was handed back. Your current RFID duty sets the exit gate.':'Select Check Out when the visitor departs. Choose an authorized exit gate and mark the ID returned only if it was handed back.',
-        ownDuties?'Confirm Check-Out to record the departure.':'Use View details to review the visit and ID custody. Recorded exits can remain visible when the corresponding entry is within your gate scope.']:
+        ownDuties?'Open Visitors Inside and search by name.':'Use Access History to find the visit. Today uses the Asia/Manila date.',ownDuties?'At the original entrance, select Check Out, confirm departure, and mark the ID returned if it was handed back.':'At the original entrance, return any held ID and verify departure before selecting Confirm Check-Out.',
+        ownDuties?'Confirm Check-Out to record the departure.':'If the ID cannot be returned, open View and select Check out without returning ID.']:
         ['Check My Duty for your finalized RFID entrance shift. Visitor actions appear on Home during that duty.','Contact the Security Head if you need help with gate transactions.'],
       note:monitor?'The monitoring view shows redacted visit records.':ownDuties&&visitAccess?
         'Exact name lookup can find returning visitors from either gate. Ask the Security Head about ambiguous identities, entries recorded at another gate, or departures through a gate you cannot use.':undefined,
@@ -56,7 +56,7 @@ function helpTopics(user:SessionUser|null,demoMode:boolean):Topic[]{
       stages:['Find matches','Compare reports','Verify ownership',canRelease?'Record release':'Preview Turn-over'],
       steps:['Review possible matches from the item record.','Compare identifying details, then confirm or dismiss the suggested match.','Verify ownership with the claimant in person and record the evidence.',
         canRelease?'Use Record Physical Release only after handing the item to the verified claimant. Confirm the handover details.':
-        'Use the Documents tab to preview the Turn-over form for a verified Found item still in custody. The Security Head records physical release.'],
+        'Open the verified Found item and select Preview Turn-over Form. The Security Head records physical release separately.'],
       note:'Use Confirm Recovery for an eligible Lost report. A linked Lost report becomes eligible after the Found item is returned.',links:[{label:'Open Lost & Found',to:'/lost-found'}]}]:[]),
     ...(hasPermission(user,'schedule.draft.write')?[{id:'schedule',icon:CalendarDays,label:'Prepare duty schedule',description:'Assign personnel and save a draft',title:'Prepare a weekly duty draft',
       stages:['Choose a period','Assign personnel','Preview and save'],

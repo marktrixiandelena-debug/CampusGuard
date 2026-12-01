@@ -11,6 +11,7 @@ import { projectOperationalActivity } from '../src/features/dashboard/operationa
 import { weeklyDuties } from '../src/features/personnel/weekly-duty-template.ts'
 import { copyWeeklySelections, previousWeeklyDraft } from '../src/features/personnel/weekly-draft.ts'
 import { initialRecords } from './fixtures/sample-records.ts'
+import { campusDateTime } from '../src/features/visitors/visitor-data.ts'
 
 let state=initialStoreState(initialRecords)
 const rosterKey='2026-10-19|06:00|14:00'
@@ -147,13 +148,23 @@ assert.equal(state.incidents[0].initialSubmission.facts.type,'')
 assert.equal(state.incidents[0].status,'Open')
 const officerFound='LF-OFFICER-FOUND',officerLost='LF-OFFICER-LOST'
 const officerDoc={...document,id:'OFFICER-FOUND-DOC',itemId:officerFound}
-assert.ok(commands.createItemRecord(officerFound,intake,officerDoc))
+assert.ok(commands.createItemRecord(officerFound,{...intake,academicDetails:'BSIT 2A'},officerDoc))
+const creation=state.items.find(row=>row.id===officerFound)
+const reportStamp=campusDateTime(new Date(creation.recordedBy.at))
+assert.deepEqual([creation.date,creation.time],[reportStamp.date,reportStamp.time])
+assert.equal(creation.recordedBy.actorId,officer.accountId)
+assert.equal(creation.eventAt,undefined)
+assert.equal(state.itemDocuments.find(row=>row.id===officerDoc.id).fields.academicDetails,'BSIT 2A')
+const afterCreation=state
+assert.equal(commands.createItemRecord(officerFound,intake,{...officerDoc,id:'REPEAT-DOC'}),false)
+assert.equal(state,afterCreation)
 assert.ok(commands.createItemRecord(officerLost,{...intake,type:'Lost'}))
 assert.ok(commands.changeItem({kind:'match',id:officerLost,candidateId:officerFound}))
 assert.ok(commands.editItemRecord(officerFound,{...intake,name:'Corrected umbrella',date:'1999-01-01',status:'Returned',matchedId:'forged'}))
 const editedItem=state.items.find(row=>row.id===officerFound)
 assert.equal(editedItem.name,'Corrected umbrella')
-assert.equal(editedItem.date,intake.date)
+assert.equal(editedItem.date,creation.date)
+assert.equal(editedItem.recordedBy,creation.recordedBy)
 assert.equal(editedItem.status,'In Custody')
 assert.equal(editedItem.matchedId,officerLost)
 assert.equal(state.itemDocuments.find(row=>row.id===officerDoc.id).fields.itemName,intake.name)
@@ -462,10 +473,13 @@ console.log('PASS: role-scoped finalization, stale revisions, vacancy warnings, 
     assert.equal(guard.lookupReturningVisitor('Fictional Visitor').name,undefined)
     actions.signIn('00-00990',headPassword)
     actions.checkOutVisitor(checkout)
+    assert.equal(store.visitor.result.ok,false,'Head cannot override the original gate')
+    assert.equal(store.visitor.visits.find(row=>row.id===entry.id),entry)
+    actions.checkOutVisitor({...checkout,gate:gate1})
     assert.equal(store.visitor.result.ok,true)
     const exited=store.visitor.visits.find(row=>row.id===entry.id)
     assert.equal(exited.exitAttribution.accountId,'ACCOUNT-HEAD')
-    assert.equal(exited.exitGate,gate2)
+    assert.equal(exited.exitGate,gate1)
     assert.equal(exited.entryAttribution,entry.entryAttribution)
     const snapshot=JSON.stringify(exited.entryAttribution)
     actions.changePersonnel({kind:'edit',id:person.id,profile:{...person,name:'Renamed after check-in'}})

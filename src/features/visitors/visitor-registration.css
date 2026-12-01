@@ -69,3 +69,28 @@ dialog.visitor-registration[open]{width:min(520px,calc(100% - 16px));height:fit-
 .visitor-registration .visitor-radio legend{margin:0}
 .visitor-registration .visitor-form-error{margin:0}
 @media(pointer:coarse){.visitor-purpose-options button{min-height:44px}}
+
+.visitor-head-history .record-toolbar{align-items:center}
+.visitor-head-history .record-toolbar .record-filter-label{display:none}
+.visitor-head-history .visitor-logbook-table{min-width:740px}
+.visitor-head-history .visitor-logbook-table :is(th,td){padding:9px 10px}
+.visitor-head-history .visitor-logbook-table thead th{background:var(--surface);box-shadow:inset 0 -1px var(--border)}
+.visitor-head-history .visitor-record-actions{flex-wrap:nowrap}
+.visitor-head-history .visitor-record-actions button{min-width:0;padding-inline:6px}
+.visitor-table-purpose{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.visitor-clear-summary{margin:4px 12px}
+.visitor-head-history .record-quick-filters button[aria-pressed=true]{border-bottom-color:transparent;border-radius:6px}
+.visitor-head-history .empty .text-button{margin-inline-start:8px}
+.visitor-secondary{margin-block:12px;padding-block:10px;border-block:1px solid var(--border)}
+.visitor-secondary summary{color:var(--navy);cursor:pointer}
+.visitor-secondary .details-grid dd{overflow-wrap:anywhere}
+dialog.visitor-head-registration[open]{width:min(680px,calc(100% - 16px))}
+dialog.visitor-head-checkout[open]{width:min(680px,calc(100% - 16px));height:fit-content}
+.visitor-head-registration .dialog-heading{border-bottom:1px solid var(--border);padding-bottom:12px}
+:is(.visitor-head-registration,.visitor-head-checkout) footer{border-top:1px solid var(--border);padding-block:12px 0}
+.visitor-head-checkout .details-grid dd{overflow-wrap:anywhere}
+.visitor-head-registration .visitor-registration-fields :is(input:not([type=radio],[type=checkbox]),select){border-radius:24px}
+.visitor-head-registration .visitor-purpose-options button{border-radius:20px}
+@media(max-width:639px){
+  .visitor-head-history .record-toolbar :is(.record-filter-control,.visitor-gate-filter){width:auto;flex:1 1 110px;min-width:0}
+}

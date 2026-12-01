@@ -301,16 +301,18 @@ export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState
     commit({...state,itemDocuments:[document,...state.itemDocuments]})
     return true
   }
-  function createItemRecord(id:string,input:ItemIntake,form?:NewItemDocument){
+  function createItemRecord(id:string,input:Omit<ItemIntake,'date'|'time'>,form?:NewItemDocument){
     const state=read(),actor=sessionFor(state)
     if(!actor||!hasPermission(actor,'lostFound.record')||(form&&!hasPermission(actor,'lostFound.documents.write')))return false
-    const item=buildItemRecord(id,input,campusDateTime().date)
+    const now=new Date(),at=now.toISOString(),{date,time}=campusDateTime(now)
+    const item=buildItemRecord(id,{...input,date,time},date)
     if(!item||state.items.some(existing=>existing.id===id)||
       (form&&(!ordinaryItemDocumentId(form.id)||form.itemId!==id||itemDocumentTemplate(item)!==form.template||state.itemDocuments.some(saved=>saved.id===form.id))))return false
-    const document=form&&{...form,fields:{...form.fields,...itemDocumentPrefill(item)},
-      createdAt:new Date().toISOString(),preparedBy:{id:actor.accountId,name:actor.name}}
-    commit(addActivity({...state,items:[item,...state.items],itemDocuments:document?[document,...state.itemDocuments]:state.itemDocuments},
-      actor,'Item report recorded','',{target:{kind:'items',id:item.id}}))
+    const recorded={...item,recordedBy:{actorId:actor.accountId,actorName:actor.name,at}}
+    const document=form&&{...form,fields:{...form.fields,...itemDocumentPrefill(recorded)},
+      createdAt:at,preparedBy:{id:actor.accountId,name:actor.name}}
+    commit(addActivity({...state,items:[recorded,...state.items],itemDocuments:document?[document,...state.itemDocuments]:state.itemDocuments},
+      actor,'Item report recorded','',{at,target:{kind:'items',id:item.id}}))
     return true
   }
   function editItemRecord(id:string,input:Omit<ItemIntake,'type'|'date'|'time'>){
@@ -321,8 +323,9 @@ export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState
       (input.photo!==existing.photo&&!validPhoto(input.photo)))return false
     const draft=buildItemRecord(id,{...input,type:existing.type,date:existing.date,time:existing.time},campusDateTime().date)
     if(!draft)return false
-    const {name,category,location,description,reporter,reporterType,contact,brand,model,color,eventAt,photo}=draft
-    const corrected={...existing,name,category,location,description,reporter,reporterType,contact,brand,model,color,eventAt,photo}
+    const {name,category,location,description,reporter,reporterType,contact,brand,model,color,eventAt,photo,academicDetails}=draft
+    const corrected={...existing,name,category,location,description,reporter,reporterType,contact,brand,model,color,eventAt,photo,
+      academicDetails:input.academicDetails===undefined?existing.academicDetails:academicDetails}
     commit(addActivity({...state,items:state.items.map(item=>item.id===id?corrected:item)},actor,'Item report updated','',
       {target:{kind:'items',id}}))
     return true

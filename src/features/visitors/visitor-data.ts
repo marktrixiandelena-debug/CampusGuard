@@ -12,7 +12,7 @@ export const visitorName=(p:VisitorProfile)=>p.fullName??[p.firstName,p.middleNa
 const cleanName=(s:string)=>s.trim().replace(/\s+/g,' ')
 const normalized=(s:string)=>cleanName(s).toLowerCase()
 const identityReferral='This check-in could not be completed. Contact the Security Head for assistance.'
-export const checkoutReferral='Contact the Security Head to check out visitors recorded at another gate or departing through a gate you are not authorized to use.'
+export const checkoutReferral='Contact the Security Head if you cannot check out a visitor at their original entrance.'
 
 export function monitoredVisits(actor:SessionUser|null,visits:readonly Visit[]):MonitoredVisit[]{
   if(!hasPermission(actor,'visitors.monitor'))return []
@@ -136,11 +136,13 @@ export function visitorReducer(state:VisitorState,action:VisitorAction):VisitorS
   const visit=state.visits.find(v=>v.id===action.input.visitId&&mayViewVisit(actor,v))
   if(!visit||!canCheckOut(visit))errors.form=!visit&&actor?.role==='Security Guard'
     ?checkoutReferral:'Only a visitor currently Inside with an admitted entry can be checked out. This visit may already have changed.'
+  if(visit&&(action.input.gate!==visit.gate||!canUseGate(actor,visit.gate,'visitors.checkOut')))
+    errors.form='Check-out must use the authorized original entry gate.'
   if(action.input.departed!==true)errors.departed='Confirm that the visitor has departed.'
   if(visit?.entryAt&&Date.parse(action.at)<Date.parse(visit.entryAt))errors.form='Exit time cannot be earlier than entry. Check the device clock.'
   if(Object.keys(errors).length||!visit)return fail()
   const when=campusDateTime(new Date(action.at))
   const input=action.input
-  const updated:Visit={...visit,status:'Exited',exitAt:action.at,exitGate:input.gate,exitGuardId:actor?.role==='Security Guard'?actor.personId:undefined,exitActorId:actor!.accountId,exitAssignment:snapshotVisitorAssignment(input.gate,when.date,when.time,action.context.assignments),exitAttribution:action.context.attribution,...(visit.idDeposited===true?{idReturned:visit.idReturned===true||action.input.idReturned===true}:{})}
+  const updated:Visit={...visit,status:'Exited',exitAt:action.at,exitGate:visit.gate,exitGuardId:actor?.role==='Security Guard'?actor.personId:undefined,exitActorId:actor!.accountId,exitAssignment:snapshotVisitorAssignment(visit.gate,when.date,when.time,action.context.assignments),exitAttribution:action.context.attribution,...(visit.idDeposited===true?{idReturned:visit.idReturned===true||input.idReturned===true}:{})}
   return {...state,visits:state.visits.map(v=>v.id===visit.id?updated:v),result:{...result,ok:true,visitId:visit.id,message:`${visit.name} checked out.${visit.idDeposited===true&&!updated.idReturned?' ID return remains unresolved.':''}`}}
 }

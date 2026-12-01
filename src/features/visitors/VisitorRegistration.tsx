@@ -8,6 +8,7 @@ import type { CheckInInput } from './visitor-data'
 import './visitor-registration.css'
 
 const purposes=['Appointment','Delivery','Inquiry']
+const headPurposes=['Inquiry','Enrollment','Payment','Documents','Meeting']
 
 export default function VisitorRegistration({initialGate,close,complete,inline=false}:{initialGate:string;close:()=>void;complete:()=>void;inline?:boolean}){
   const db=useDemo()
@@ -106,12 +107,15 @@ export default function VisitorRegistration({initialGate,close,complete,inline=f
   }
   const error=(key:string)=>errors[key]?<small className="error-text" id={listId+'-'+key}>{errors[key]}</small>:null
   const invalid=(key:string)=>({'aria-invalid':!!errors[key],'aria-describedby':errors[key]?listId+'-'+key:undefined})
+  const verifyIdentity=<div><label className="visitor-verification"><input type="checkbox" name="identityVerified" required checked={form.identityVerified}
+    onChange={event=>change({identityVerified:event.target.checked})} {...invalid('identityVerified')}/>
+    {fullLookup?'Identity verified against the visitor’s physical ID. *':'I verified the visitor’s identity against their physical ID. *'}</label>{error('identityVerified')}</div>
 
   const renderForm=(dismiss:()=>void)=><form noValidate onSubmit={submit} ref={formRef}>
     <div className="visitor-form-body visitor-registration-fields">
       {!fullLookup&&<p className="muted visitor-entry-gate">Entry gate <strong>{gates[0]}</strong></p>}
       <div className="visitor-autocomplete" onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node)){setOpen(false);setActive(-1)}}}>
-        <Field label="Full Name *"><input ref={nameInput} id="visitor-profile-search" name="fullName" autoComplete="off" required
+        <Field label="Full Name *"><input ref={nameInput} id="visitor-profile-search" name="fullName" autoComplete="off" required placeholder={fullLookup?"Enter visitor’s full name":undefined}
           role="combobox" aria-autocomplete="list" aria-expanded={expanded} aria-controls={expanded?listId:undefined}
           aria-activedescendant={expanded&&options[active]?listId+'-'+active:undefined} value={form.fullName}
           onFocus={()=>setOpen(true)} onChange={event=>changeName(event.target.value)} onKeyDown={searchKeys} {...invalid('fullName')}/>{error('fullName')}</Field>
@@ -126,23 +130,23 @@ export default function VisitorRegistration({initialGate,close,complete,inline=f
       {headHasExact&&<label className="visitor-verification"><input type="checkbox" name="differentPerson" checked={!!form.differentPerson}
         onChange={event=>change({differentPerson:event.target.checked,identityVerified:false})}/>Create a separate profile for a verified different person with this name</label>}
       <div>
-        <Field label="Purpose of Visit *"><input name="purpose" required value={form.purpose}
+        <Field label="Purpose of Visit *"><input name="purpose" required value={form.purpose} placeholder={fullLookup?'Enter purpose':undefined}
           onChange={event=>change({purpose:event.target.value})} {...invalid('purpose')}/>{error('purpose')}</Field>
-        <div className="visitor-purpose-options" role="group" aria-label="Common visit purposes">{purposes.map(purpose=><button type="button" className="outline" key={purpose}
+        <div className="visitor-purpose-options" role="group" aria-label="Common visit purposes">{(fullLookup?headPurposes:purposes).map(purpose=><button type="button" className="outline" key={purpose}
           aria-pressed={form.purpose===purpose} onClick={()=>change({purpose})}>{purpose}</button>)}</div>
       </div>
       {fullLookup&&<Field label="Entry Gate *"><select name="gate" required value={form.gate} onChange={event=>change({gate:event.target.value})} {...invalid('gate')}>
         <option value="">Select entry gate</option>{gates.map(gate=><option key={gate}>{gate}</option>)}
       </select>{error('gate')}</Field>}
-      <div><label className="visitor-verification"><input type="checkbox" name="identityVerified" required checked={form.identityVerified}
-        onChange={event=>change({identityVerified:event.target.checked})} {...invalid('identityVerified')}/>I verified the visitor’s identity against their physical ID. *</label>{error('identityVerified')}</div>
-      <fieldset className="visitor-radio"><legend>ID custody *</legend><div>{[{value:'Yes',label:'Received'},{value:'No',label:'Not received'}].map(({value,label})=>
+      {!fullLookup&&verifyIdentity}
+      <fieldset className="visitor-radio"><legend>{fullLookup?'ID Received *':'ID custody *'}</legend><div>{[{value:'Yes',label:'Received'},{value:'No',label:'Not received'}].map(({value,label})=>
         <label key={value}><input type="radio" name="idDeposited" value={value} required checked={form.idDeposited===value}
           onChange={()=>change({idDeposited:value})} {...invalid('idDeposited')}/>{label}</label>)}</div>{error('idDeposited')}</fieldset>
+      {fullLookup&&verifyIdentity}
       {(errors.form||errors.profile||(!fullLookup&&errors.gate))&&<p className="error-text visitor-form-error" role="alert" tabIndex={-1}>{errors.form||errors.profile||errors.gate}</p>}
     </div>
     {inline?<button type="submit" className="primary guard-full" disabled={busy}>Confirm Check-In</button>:
-      <Footer close={dismiss}><button type="submit" className="primary" disabled={busy}>Check In</button></Footer>}
+      <Footer close={dismiss}><button type="submit" className="primary" disabled={busy}>Confirm Check-In</button></Footer>}
   </form>
-  return inline?renderForm(close):<Modal title="Record Visitor" className="visitor-transaction visitor-registration" instant close={close}>{renderForm}</Modal>
+  return inline?renderForm(close):<Modal title="Register Visitor" className="visitor-transaction visitor-registration visitor-head-registration" instant close={close}>{renderForm}</Modal>
 }

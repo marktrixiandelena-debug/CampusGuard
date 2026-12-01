@@ -34,9 +34,9 @@ export function ReleaseFacts({item}:{item:Item}){
   </dl>
 }
 
-export default function ItemDetails({item,linked,handover=item,close,actionLabel,advance,documents,onPrepare,onOpenDocument,verifyDirect,matchCount,onMatch,onRecover,onEdit,showRelease}:{
+export default function ItemDetails({item,linked,handover=item,close,actionLabel,advance,documents,onPrepare,onOpenDocument,onTurnover,verifyDirect,matchCount,onMatch,onRecover,onEdit,showRelease}:{
   item:Item; linked?:Item; handover?:Item; close:()=>void; actionLabel?:string; matchCount:number; onMatch:()=>void; onRecover?:()=>void; advance:()=>void
-  documents:readonly ItemDocument[]; onPrepare:()=>void; onOpenDocument:(document:ItemDocument)=>void; verifyDirect?:()=>void; onEdit?:()=>void; showRelease:boolean
+  documents:readonly ItemDocument[]; onPrepare:()=>void; onOpenDocument:(document:ItemDocument)=>void; onTurnover?:()=>void; verifyDirect?:()=>void; onEdit?:()=>void; showRelease:boolean
 }){
   const [expanded,setExpanded]=useState(false),[failedPhoto,setFailedPhoto]=useState('')
   const body=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),photoHeading=useRef<HTMLHeadingElement>(null),itemHeading=useRef<HTMLHeadingElement>(null)
@@ -78,6 +78,7 @@ export default function ItemDetails({item,linked,handover=item,close,actionLabel
             {item.eventAt&&<div><dt>{item.type==='Lost'?'Lost On':'Found On'}</dt><dd>{item.eventAt.replace('T',' ')}</dd></div>}
             <div><dt>Reported On</dt><dd>{dateLabel(item.date)} &middot; {item.time}</dd></div>
             <div><dt>Reported By</dt><dd>{item.reporter} &middot; {item.reporterType}</dd></div>
+            {item.recordedBy&&<div><dt>Recorded By</dt><dd>{item.recordedBy.actorName}</dd></div>}
           </dl>
         </div>
         <section className="lost-item-section"><h3>Description</h3><p className="lost-item-description">{item.description||'No description provided.'}</p></section>
@@ -104,6 +105,9 @@ export default function ItemDetails({item,linked,handover=item,close,actionLabel
               <p className="muted">UNC-FM-SO-02 &middot; {documents.some(document=>document.template===template)?'Saved forms below':'No saved form'}</p></div>
               <button type="button" className="outline" aria-label={'Prepare '+itemDocumentTitles[template]} onClick={onPrepare}>Prepare Form</button>
             </li>
+            {onTurnover&&!documents.some(document=>document.template==='turnover')&&
+              <li><FileText size={18} aria-hidden="true"/><div><strong>Turn-over Form</strong><p className="muted">Ownership verified</p></div>
+                <button type="button" className="outline" onClick={onTurnover}>Preview Turn-over Form</button></li>}
             {documents.map((document,index)=><li key={document.id}><FileText size={18} aria-hidden="true"/>
             <div><strong>{itemDocumentTitles[document.template]}</strong>
               <p className="muted"><ActionTime at={document.createdAt}/> · {document.preparedBy.name}</p>

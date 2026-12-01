@@ -72,13 +72,14 @@ assert.deepEqual(distinct.profiles.slice(1),visitorProfiles)
 assert.ok(visitorReducer(initial,{...action,context:head,input:{...sameName,fullName:'Nestor Balboa'}}).result.ok,
   'A verified different person can check in even when the namesake has an unlinked legacy entry')
 
-const exit={type:'checkOut',requestId:'exit-1',at:'2026-11-16T04:00:00Z',context:exitContext,input:{visitId:'new-visit',gate:'Gate 2 (Side)',guardId:'SEC-002',departed:true,idReturned:false}}
-for(const patch of [{departed:false},{gate:''}])assert.ok(!visitorReducer(state,{...exit,input:{...exit.input,...patch}}).result.ok)
+const exit={type:'checkOut',requestId:'exit-1',at:'2026-11-16T04:00:00Z',context:exitContext,input:{visitId:'new-visit',gate:'Gate 1 (Main)',guardId:'SEC-002',departed:true,idReturned:false}}
+for(const patch of [{departed:false},{gate:''},{gate:'Gate 2 (Side)'}])assert.ok(!visitorReducer(state,{...exit,input:{...exit.input,...patch}}).result.ok)
 assert.ok(!visitorReducer(state,{...exit,at:'2026-11-16T02:00:00Z'}).result.ok)
 state=visitorReducer(state,exit)
 assert.ok(state.result.ok)
 assert.equal(state.visits.length,visits.length+1)
 assert.equal(state.visits[0].status,'Exited')
+assert.equal(state.visits[0].exitGate,state.visits[0].gate)
 assert.equal(state.visits[0].idReturned,false,'Departure does not resolve ID custody')
 assert.equal(state.visits[0].exitGuardId,'SEC-002')
 assert.equal(state.visits[0].entryGuardId,'SEC-001')
@@ -86,7 +87,7 @@ assert.deepEqual(visitorSummary(state.visits,'2026-11-16'),{inside:2,entries:1,v
 assert.ok(!visitorReducer(state,{...exit,requestId:'exit-again'}).result.ok,'A second exit must not overwrite the first')
 const returned=visitorReducer(visitorReducer(initial,action),{...exit,input:{...exit.input,idReturned:true}})
 assert.equal(returned.visits[0].idReturned,true)
-const legacy=visitorReducer(initial,{...exit,input:{...exit.input,visitId:visits[0].id,idReturned:true}})
+const legacy=visitorReducer(initial,{...exit,input:{...exit.input,visitId:visits[0].id,gate:visits[0].gate,idReturned:true}})
 assert.ok(legacy.result.ok)
 assert.equal(legacy.visits[0].idDeposited,undefined)
 assert.equal(legacy.visits[0].idReturned,undefined,'Unknown legacy custody must stay unknown')
@@ -131,7 +132,8 @@ assert.deepEqual(monitoredVisits(actor,historical),[])
 const projection=monitoredVisits(officer,historical)
 assert.deepEqual(projection.map(visit=>visit.gate),securityGates)
 assert.deepEqual(Object.keys(projection[0]).sort(),['id','date','time','gate','entryAt','exitAt','exitGate','status','outcome'].sort())
-assert.equal(projection[0].exitGate,securityGates[1])
+assert.equal(projection[0].exitGate,securityGates[0])
+assert.equal(projection[1].exitGate,securityGates[0],'Monitoring preserves an existing historical cross-gate exit')
 
 const otherGateInput={...input,fullName:'Nestor Balboa'}
 const hiddenSubmit=profileId=>visitorReducer(scoped,{...action,requestId:'scope-test',input:{...otherGateInput,profileId}})

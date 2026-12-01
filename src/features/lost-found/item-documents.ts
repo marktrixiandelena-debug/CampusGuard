@@ -33,11 +33,12 @@ export function recordItemRelease(state:{items:Item[];itemDocuments:ItemDocument
   const lost=reciprocalLostReport(state.items,found)
   if(input.recoverLinked&&(!isUnresolved(lost)||state.items.some(item=>item.id!==found.id&&item.matchedId===lost?.id)))return state
   const release={at,actorId:actor.accountId,actorName:actor.name}
+  const itemFields=turnoverItemFields(found),notes=input.formFields
   const document:ItemDocument={id,itemId:found.id,template:'turnover',revision:1,createdAt:at,
     preparedBy:{id:actor.accountId,name:actor.name},
-    fields:{brandModelColor:input.formFields?.brandModelColor??'',itemEventAt:input.formFields?.itemEventAt??'',
-      itemLocation:input.formFields?.itemLocation??found.location,officerDuty:input.formFields?.officerDuty??'',officerContact:input.formFields?.officerContact??'',
-      referenceNumber:id,itemReference:found.id,itemName:found.name,itemDescription:found.description,
+    fields:{...itemFields,brandModelColor:notes?.brandModelColor??itemFields.brandModelColor,itemEventAt:notes?.itemEventAt??itemFields.itemEventAt,
+      itemLocation:notes?.itemLocation??itemFields.itemLocation,officerDuty:notes?.officerDuty??'',officerContact:notes?.officerContact??'',
+      referenceNumber:id,
       recipientName:recipient,recipientVerification:found.verification!.idType,turnoverAt:manilaTime,
       releasingPersonnel:actor.name,remarks:input.remarks.trim()}}
   return {items:state.items.map<Item>(item=>item.id===found.id?{...item,status:'Returned',recipient,releaseLocation,release}:
@@ -48,14 +49,26 @@ export function itemDocumentTemplate(item:Item){
   return item.type==='Lost'?'lost':item.type==='Found'?'found':undefined
 }
 
-export function itemDocumentPrefill(item:Item):Record<string,string>{
+export function turnoverItemFields(item:Item){
+  return {
+    itemReference:item.id,itemName:item.name,itemDescription:item.description,itemLocation:item.location,
+    brandModelColor:[item.brand,item.model,item.color].filter(Boolean).join(', '),itemEventAt:item.eventAt??'',
+  }
+}
+
+type ItemDocumentFacts=Pick<Item,'type'|'name'|'description'|'location'|'reporter'|'contact'|'brand'|'model'|'color'|'eventAt'|'academicDetails'|'recordedBy'>&
+  Partial<Pick<Item,'id'|'date'|'time'>>
+
+export function itemDocumentPrefill(item:ItemDocumentFacts):Record<string,string>{
   const fields:Record<string,string>={
-    referenceNumber:item.id,
+    referenceNumber:item.id??'',
     itemName:item.name,
     itemDescription:item.description,
   }
-  if(isReportDate(item.date)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(item.time))fields.reportedAt=item.date+'T'+item.time
+  if(item.date&&item.time&&isReportDate(item.date)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(item.time))fields.reportedAt=item.date+'T'+item.time
   fields.brandModelColor=[item.brand,item.model,item.color].filter(Boolean).join(', ')
+  if(item.academicDetails)fields.academicDetails=item.academicDetails
+  if(item.recordedBy)fields.receivingPersonnel=item.recordedBy.actorName
   if(item.eventAt)fields[item.type==='Lost'?'lostAt':'foundAt']=item.eventAt
   if(item.type==='Lost')Object.assign(fields,{lastKnownLocation:item.location,reporterName:item.reporter,contact:item.contact})
   if(item.type==='Found')Object.assign(fields,{foundLocation:item.location,finderName:item.reporter,contact:item.contact})

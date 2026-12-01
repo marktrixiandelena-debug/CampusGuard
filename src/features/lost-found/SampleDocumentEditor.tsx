@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Field, Modal, Segments } from '../../shared/ui/ui'
+import { Field, Modal } from '../../shared/ui/ui'
 import { UNCItemForm, ReportedFoundForm, ReportedLostForm, TurnoverForm } from './LostFoundDocumentTemplates'
 import type { ReportedFoundFields, ReportedLostFields, TurnoverFields } from './LostFoundDocumentTemplates'
-import './lost-found-document-editor.css'
+import { DocumentPreview } from './DocumentPreview'
 
 type TemplateFields = { lost: ReportedLostFields; found: ReportedFoundFields; turnover: TurnoverFields }
 export type SampleTemplate = keyof TemplateFields
@@ -14,32 +14,32 @@ type InputField<Key extends string> = readonly [name: Key, label: string, input?
 type FieldGroup<Key extends string> = readonly [legend: string, fields: readonly InputField<Key>[]]
 
 const reportFields = [
-  ['Report information', [['referenceNumber','Reference number'],['reportedAt','Date and time reported','datetime-local']]],
+  ['Report information', [['referenceNumber','Reference number'],['reportedAt','Reporting date and time','datetime-local']]],
 ] satisfies readonly FieldGroup<keyof ReportedLostFields>[]
 const remarks = ['Notes', [['remarks','Additional remarks','multiline']]] as const
 
 const sampleTemplates = {
   lost: {title:'Reported Lost Form', Sheet:ReportedLostForm, groups:[
     ...reportFields,
-    ['Item information', [
-      ['itemName','Item name'],['itemDescription','Item description','multiline'],
-      ['lostAt','Date and time lost','datetime-local'],['lastKnownLocation','Last known location'],
+    ['Item Information', [
+      ['itemName','Item Name'],['itemDescription','Distinguishing Features','multiline'],
+      ['lostAt','Date and time last seen (if known)','datetime-local'],['lastKnownLocation','Last seen at'],
     ]],
-    ['People', [['reporterName','Reporter’s name'],['contact','Contact information','tel'],['receivingPersonnel','Receiving security personnel']]],
+    ['Reporter Information', [['reporterName','Full Name'],['contact','Contact Number (optional)','tel'],['receivingPersonnel','Recording personnel']]],
     remarks,
   ]},
   found: {title:'Reported Found Form', Sheet:ReportedFoundForm, groups:[
     ...reportFields,
-    ['Item information', [
-      ['itemName','Item name'],['itemDescription','Item description','multiline'],
-      ['foundAt','Date and time found','datetime-local'],['foundLocation','Location found'],['itemCondition','Item condition'],
+    ['Item Information', [
+      ['itemName','Item Name'],['itemDescription','Distinguishing Features','multiline'],
+      ['foundAt','Date and time found (if known)','datetime-local'],['foundLocation','Found at'],['itemCondition','Item condition'],
     ]],
-    ['People', [['finderName','Finder’s name'],['contact','Contact information','tel'],['receivingPersonnel','Receiving security personnel']]],
+    ['Reporter Information', [['finderName','Full Name'],['contact','Contact Number (optional)','tel'],['receivingPersonnel','Recording personnel']]],
     remarks,
   ]},
   turnover: {title:'Turn-over Form', Sheet:TurnoverForm, groups:[
     ['Document information', [['referenceNumber','Reference number'],['itemReference','Associated item reference']]],
-    ['Item information', [['itemName','Item name'],['itemDescription','Item description','multiline']]],
+    ['Item Information', [['itemName','Item Name'],['itemDescription','Distinguishing Features','multiline']]],
     ['Handover information', [
       ['recipientName','Recipient’s name'],['recipientVerification','Recipient verification details','multiline'],
       ['turnoverAt','Date and time of turn-over','datetime-local'],['releasingPersonnel','Releasing security personnel'],
@@ -54,28 +54,26 @@ const sampleTemplates = {
   }
 }
 
-type Zoom = 'page' | 'width' | number
 type Confirmation = {title:string; confirmLabel:string; apply:()=>void}
-const pageHeight = 11 * 96
 
 // Values for date/time controls are Manila wall-clock strings in datetime-local format.
-export function SampleDocumentEditor({template,initialValues,close,lockedFields=[],readOnly=false,onSave,previewOnly=false,autoPrint=false,pendingRelease=false,legacy=false,isCurrentSession}:TemplateInput&{
+export function SampleDocumentEditor({template,initialValues,createdAt,close,lockedFields=[],readOnly=false,onSave,previewOnly=false,pendingRelease=false,legacy=false,isCurrentSession}:TemplateInput&{
+  createdAt?:string
   close:()=>void
   lockedFields?:readonly string[]
   readOnly?:boolean
   onSave?:(values:Record<string,string>)=>boolean
   previewOnly?:boolean
-  autoPrint?:boolean
   isCurrentSession:()=>boolean
   legacy?:boolean
   pendingRelease?:boolean
 }){
   const spec=sampleTemplates[template]
   const extra:readonly FieldGroup<string>[]=[
-    ['Printed item details', [['brandModelColor','Brand, model and color'],...(template==='turnover'?
-      [['itemLocation','Where'],['itemEventAt','Item date and time','datetime-local']] as const:[])]],
+    ['Item characteristics', [['brandModelColor','Brand, Model, Color (optional)'],...(template==='turnover'?
+      [['itemLocation','Found at'],['itemEventAt','Date and time found (if known)','datetime-local']] as const:[])]],
     template==='turnover'?['Security officer', [['officerDuty','Designation, post and TOD'],['officerContact','Officer contact (optional)','tel']]]:
-      ['Declarant', [['academicDetails','Year & Section/Strand/Course']]],
+      ['Reporter details', [['academicDetails','Year / Section / Strand / Course (if applicable)']]],
   ]
   const groups:readonly FieldGroup<string>[]=[...spec.groups,...(!legacy?extra:[])]
   const Sheet=spec.Sheet
@@ -83,29 +81,14 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
   const [baseline]=useState<Record<string,string>>(()=>({...initialValues}))
   const [values,setValues]=useState(baseline)
   const [invalidFields,setInvalidFields]=useState<string[]>([])
-  const [view,setView]=useState(readOnly?'Preview':'Editor')
   const [expanded,setExpanded]=useState(false)
-  const [zoom,setZoom]=useState<Zoom>('page')
-  const [fit,setFit]=useState({page:1,width:1})
   const [confirmation,setConfirmation]=useState<Confirmation>()
   const [saveError,setSaveError]=useState(false)
   const saving=useRef(false)
   const form=useRef<HTMLFormElement>(null)
-  const viewport=useRef<HTMLDivElement>(null)
-  const paper=useRef<HTMLDivElement>(null)
   const expandButton=useRef<HTMLButtonElement>(null)
-  const printed=useRef(false)
   const changed=groups.some(([,fields])=>fields.some(([name])=>(values[name]??'')!==(baseline[name]??'')))||
     invalidFields.length>0
-  const factor=typeof zoom==='number'?zoom:fit[zoom]
-
-  useEffect(()=>{
-    if(!autoPrint)return
-    const frame=requestAnimationFrame(()=>{
-      if(!printed.current&&isCurrentSession()){printed.current=true;window.print()}
-    })
-    return()=>cancelAnimationFrame(frame)
-  },[autoPrint,isCurrentSession])
 
   useEffect(()=>{
     if(!changed)return
@@ -114,20 +97,6 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
     return()=>window.removeEventListener('beforeunload',warn)
   },[changed])
 
-  useEffect(()=>{
-    const container=viewport.current
-    const sheet=paper.current
-    if(!container||!sheet)return
-    const observer=new ResizeObserver(()=>{
-      if(!container.clientWidth||!sheet.offsetWidth)return
-      const width=Math.min(2,container.clientWidth/sheet.offsetWidth)
-      const page=Math.min(width,container.clientHeight/Math.min(pageHeight,sheet.offsetHeight))
-      setFit(previous=>Math.abs(previous.width-width)<.001&&Math.abs(previous.page-page)<.001?previous:{width,page})
-    })
-    observer.observe(container)
-    observer.observe(sheet)
-    return()=>observer.disconnect()
-  },[])
 
   function change(name:string,value:string,badInput:boolean){
     if(readOnly||lockedFields.includes(name))return
@@ -146,7 +115,7 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
       requestAnimationFrame(()=>{
         const first=form.current?.querySelector('input')
         if(first?.getClientRects().length)first.focus()
-        else viewport.current?.focus()
+        else expandButton.current?.focus()
       })
     }})
   }
@@ -157,7 +126,6 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
   function focusInvalidField(){
     const field=invalidFields[0]
     if(!field)return false
-    setView('Editor')
     setExpanded(false)
     requestAnimationFrame(()=>{
       const input=form.current?.elements.namedItem(field)
@@ -178,57 +146,48 @@ export function SampleDocumentEditor({template,initialValues,close,lockedFields=
   const sheetValues=Object.fromEntries(groups.flatMap(([,fields])=>fields.map(([name,,type])=>[
     name,type==='datetime-local'?values[name]?.replace('T',' '):values[name],
   ])))
-  const sheet=legacy?<Sheet fields={sheetValues}/>:<UNCItemForm template={template} fields={values}/>
+  const sheet=legacy?<Sheet fields={sheetValues}/>:<UNCItemForm template={template} fields={values} createdAt={createdAt}/>
+  const editorFields=<form className="lf-editor-fields" ref={form} aria-labelledby={formId+'-information'} onSubmit={event=>event.preventDefault()}>
+    <h3 id={formId+'-information'}>Document Information</h3>
+    <p className="muted">{readOnly?(previewOnly?'Review the verified item and claimant details.':'This snapshot shows the values saved with the document.'):onSave?
+      'Recorded item facts are read-only. Optional dates and times use Asia/Manila.':
+      'All sample fields are optional. Enter dates and times in Asia/Manila.'}</p>
+    {groups.map(([legend,fields])=><fieldset key={legend}>
+      <legend>{legend}</legend>
+      {fields.map(([name,label,type])=>{
+        if(name==='reportedAt'||name==='turnoverAt'){
+          const value=values[name]
+          return <div className="field lf-editor-timestamp" key={name}><span>{label}</span>
+            {value?<time data-field={name} dateTime={value}>{value.replace('T',' ')} (Asia/Manila)</time>:
+              <p data-field={name}>{pendingRelease?'Recorded on physical release.':'Not recorded'}</p>}
+          </div>
+        }
+        const invalid=invalidFields.includes(name)
+        const errorId=formId+'-'+name
+        const locked=readOnly||lockedFields.includes(name)
+        return <Field label={label} key={name}>
+          {type==='multiline'?<textarea name={name} rows={3} value={values[name]??''} readOnly={locked} onChange={e=>change(name,e.target.value,false)}/>:
+            <input name={name} type={type??'text'} value={values[name]??''} readOnly={locked} aria-invalid={invalid||undefined}
+              aria-describedby={invalid?errorId:undefined}
+              onChange={e=>change(name,e.target.value,e.target.validity.badInput)}
+              onBlur={e=>change(name,e.target.value,e.target.validity.badInput)}/>}
+          {invalid&&<small id={errorId} className="error-text">Enter a complete date and time, or clear the field.</small>}
+        </Field>
+      })}
+    </fieldset>)}
+  </form>
+  const preview=<DocumentPreview expanded={expanded} onExpand={()=>setExpanded(!expanded)} expandControl={expandButton}>
+    {sheet}
+  </DocumentPreview>
   return <>
-    <Modal title={spec.title} subtitle={readOnly?(previewOnly?'Preview only':'Saved document'):'Prepare a document'} className="lf-document-editor"
+    <Modal title={spec.title} subtitle={readOnly?(previewOnly?'Preview only':'Saved document'):undefined} className="lf-document-editor"
       close={close} onDismissRequest={finish=>expanded?leaveExpanded():discard(finish)}>
       {dismiss=><>
-        {template==='turnover'&&<p className="lf-editor-notice callout info">This form is for document preparation. Use the item’s protected release workflow to record a handover.</p>}
-        {!expanded&&<div className="lf-editor-view-switch">
-          <Segments label="Document workspace view" options={['Editor','Preview']} value={view} change={setView}/>
-        </div>}
-        <div className="lf-editor-layout" data-view={view} data-expanded={expanded}>
-          <form className="lf-editor-fields" ref={form} aria-labelledby={formId+'-information'} onSubmit={event=>event.preventDefault()}>
-            <h3 id={formId+'-information'}>Document Information</h3>
-            <p className="muted">{readOnly?(previewOnly?'Review the verified item and claimant details.':'This snapshot shows the values saved with the document.'):onSave?
-              'Recorded item facts are read-only. Optional dates and times use Asia/Manila.':
-              'All sample fields are optional. Enter dates and times in Asia/Manila.'}</p>
-            {groups.map(([legend,fields])=><fieldset key={legend}>
-              <legend>{legend}</legend>
-              {fields.map(([name,label,type])=>{
-                const invalid=invalidFields.includes(name)
-                const errorId=formId+'-'+name
-                const locked=readOnly||lockedFields.includes(name)
-                return <Field label={label} key={name}>
-                  {type==='multiline'?<textarea name={name} rows={3} value={values[name]??''} readOnly={locked} onChange={e=>change(name,e.target.value,false)}/>:
-                    <input name={name} type={type??'text'} value={values[name]??''} readOnly={locked} aria-invalid={invalid||undefined}
-                      aria-describedby={invalid?errorId:undefined}
-                      onChange={e=>change(name,e.target.value,e.target.validity.badInput)}
-                      onBlur={e=>change(name,e.target.value,e.target.validity.badInput)}/>}
-                  {invalid&&<small id={errorId} className="error-text">Enter a complete date and time, or clear the field.</small>}
-                </Field>
-              })}
-            </fieldset>)}
-          </form>
-          <section className="lf-editor-preview" aria-labelledby={formId+'-preview'}>
-            <div className="lf-editor-preview-header">
-              <h3 id={formId+'-preview'}>Document Preview</h3>
-              <div className="lf-editor-zoom" role="group" aria-label="Preview controls">
-                <button type="button" className="outline" aria-label="Zoom out" disabled={factor<=.25}
-                  onClick={()=>setZoom(Math.max(.25,Math.round((factor-.1)*100)/100))}>−</button>
-                <output aria-label="Preview zoom">{Math.round(factor*100)}%</output>
-                <button type="button" className="outline" aria-label="Zoom in" disabled={factor>=2}
-                  onClick={()=>setZoom(Math.min(2,Math.round((factor+.1)*100)/100))}>+</button>
-                <button type="button" className="outline" aria-pressed={zoom==='page'} onClick={()=>setZoom('page')}>Fit to page</button>
-                <button type="button" className="outline" aria-pressed={zoom==='width'} onClick={()=>setZoom('width')}>Fit to width</button>
-                <button type="button" ref={expandButton} className="outline" aria-pressed={expanded}
-                  onClick={()=>setExpanded(!expanded)}>{expanded?'Exit expanded preview':'Expand preview'}</button>
-              </div>
-            </div>
-            <div className="lf-editor-viewport" ref={viewport} tabIndex={0} aria-label="Scrollable document preview">
-              <div className="lf-editor-paper" ref={paper} style={{zoom:factor}}>{sheet}</div>
-            </div>
-          </section>
+        {template==='turnover'&&<p className="lf-editor-notice callout info">Record physical handover separately after verifying ownership.</p>}
+        <p className="lf-editor-notice muted">{template==='turnover'?'Template verification pending for the original paper size.':
+          'Template verification pending. Reported Lost and Reported Found share UNC-FM-SO-02 in the available sample templates. The official form code and paper size are unverified.'}</p>
+        <div className="lf-editor-layout" data-read-only={readOnly} data-expanded={expanded}>
+          {readOnly?<>{preview}{editorFields}</>:<>{editorFields}{preview}</>}
         </div>
         {saveError&&<p className="error-text" role="alert">{'This form could not be saved. Check that the item record is still available.'}</p>}
         <footer className="lf-editor-footer">
