@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, ChevronDown, FileText, ListFilter, Moon, PanelRight, Plus, Search, Sun, Undo2, X } from 'lucide-react'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useDemo } from '../../app/store'
 import type { Person } from '../../data/data'
 import { Badge, Field, Footer, Heading, Modal, Panel, Segments, Select } from '../../shared/ui/ui'
-import { hasPermission } from '../auth/auth-data'
 import { campusDateTime } from '../visitors/visitor-data'
-import { formatReportDate } from '../reporting/reporting'
+import { formatReportDate, isReportDate } from '../reporting/reporting'
 import { formatDutyTour, upcomingDutyPeriod, weeklyDuties } from './weekly-duty-template'
-import { copyWeeklySelections, overlappingDrafts, previousWeeklyDraft, validWeeklyPeriod, weeklyApprovalIssues, weeklyAssignmentConflicts, weeklyDocumentCode, weeklyEditable, weeklyStatus } from './weekly-draft'
-import type { DutySelection, WeeklyDraft, WeeklyDraftDuty, WeeklyPeriod, WeeklySnapshot, WeeklyStatus, WeeklyTransition } from './weekly-draft'
+import { copyWeeklySelections, overlappingDrafts, previousWeeklyDraft, validWeeklyPeriod, weeklyFinalizationIssues, weeklyAssignmentConflicts, weeklyDocumentCode, weeklyEditable, weeklyStatus } from './weekly-draft'
+import type { DutySelection, WeeklyDraft, WeeklyDraftDuty, WeeklyPeriod, WeeklyStatus } from './weekly-draft'
 import { dutyResponsibility, weeklyDutyGroups } from './weekly-duty-groups'
+import { finalizedDutySchedules } from './deployment'
 import TemporaryReassignments from './TemporaryReassignments'
 import './weekly-duty-schedule.css'
 
@@ -20,11 +20,17 @@ export const newWeeklySchedulePath=weeklySchedulePath+'/new'
 export const weeklyDraftPath=weeklySchedulePath+'/draft/'
 
 export function WeeklyDutyRecords(){
-  const {weeklyDrafts,currentUser}=useDemo()
+  const {weeklyDrafts,getEffectiveDuties}=useDemo()
   const {state}=useLocation()
-  const [pendingOnly,setPendingOnly]=useState(false)
-  const canApprove=hasPermission(currentUser,'schedule.approve')
-  const records=weeklyDrafts.filter(row=>!pendingOnly||weeklyStatus(row)==='Pending Approval').sort((a,b)=>b.start.localeCompare(a.start)||b.updatedAt.localeCompare(a.updatedAt))
+  const [params,setParams]=useSearchParams()
+  const day=params.get('date')??''
+  const filtered=isReportDate(day)
+  const time=params.get('time')??''
+  const clock=params.get('at')??''
+  const at=clock&&Number.isFinite(Date.parse(clock))&&campusDateTime(new Date(clock)).date===day?Date.parse(clock):
+    /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(time)?Date.parse(day+'T'+time+'+08:00'):undefined
+  const relevant=new Set(filtered?getEffectiveDuties(day,day,{at}).map(row=>row.scheduleId):[])
+  const records=weeklyDrafts.filter(row=>!filtered||relevant.has(row.id)).sort((a,b)=>b.start.localeCompare(a.start)||b.updatedAt.localeCompare(a.updatedAt))
   return <section className="weekly-duty">
     <Heading title="Duty Schedule" subtitle="Prepare weekly duty assignments." action={
       <div className="weekly-page-actions">
@@ -32,9 +38,9 @@ export function WeeklyDutyRecords(){
       </div>
     }/>
     {state?.savedDraft&&<p role="status" className="callout green">Weekly schedule draft saved.</p>}
-    {state?.missingDraft&&<p role="status" className="callout amber">This draft is unavailable. Saved drafts reset when you refresh.</p>}
+    {state?.missingDraft&&<p role="status" className="callout amber">This schedule is unavailable. Schedules reset when you refresh.</p>}
+    {filtered&&<p>Finalized rosters for {formatReportDate(day)}{time?' ? '+time+' Manila':''} <button type="button" className="text-button" onClick={()=>setParams({}, {replace:true})}>Clear date filter</button></p>}
     <Panel title="Weekly Schedule Records" className="weekly-records" action={<div className="weekly-lifecycle-actions">
-      {canApprove&&<Select label="Filter schedule records" value={pendingOnly?'Pending Approval':'All schedules'} options={['All schedules','Pending Approval']} change={value=>setPendingOnly(value==='Pending Approval')}/>}
       <small className="muted">{records.length} {records.length===1?'record':'records'}</small>
     </div>}>
       <table className="weekly-record-table">
@@ -46,13 +52,13 @@ export function WeeklyDutyRecords(){
             <td>{draft.duties.filter(duty=>duty.personnel).length} / {draft.duties.length}<span className="weekly-record-mobile"> assigned</span></td>
             <td><Badge value={weeklyStatus(draft)}/></td>
             <td><span className="weekly-record-mobile">Updated </span>{formatReportDate(campusDateTime(new Date(draft.updatedAt)).date)}</td>
-            <td><Link className="text-button" to={weeklyDraftPath+draft.id} aria-label={`Open ${weeklyStatus(draft).toLowerCase()} schedule for ${period}`}>
-              {weeklyEditable(draft)?'Open Draft':weeklyStatus(draft)==='Pending Approval'&&canApprove?'Review Schedule':'View Schedule'}
+            <td><Link className="text-button" to={weeklyDraftPath+draft.id} aria-label={`${weeklyEditable(draft)?'Edit':'Preview'} schedule for ${period}`}>
+              {weeklyEditable(draft)?'Edit Schedule':'Preview Schedule'}
             </Link></td>
           </tr>
         }):<tr><td colSpan={5} className="empty">
-          <strong>{pendingOnly?'No schedules pending approval':'No weekly schedules yet'}</strong>
-          {!pendingOnly&&<p>Choose Create Schedule to start preparing a roster.</p>}
+          <strong>{filtered?'No finalized schedules cover this date and time':'No weekly schedules yet'}</strong>
+          {!filtered&&<p>Choose Create Schedule to start preparing a roster.</p>}
         </td></tr>}</tbody>
       </table>
     </Panel>
@@ -61,7 +67,6 @@ export function WeeklyDutyRecords(){
 }
 
 
-type HistoricalPreview={snapshot:WeeklySnapshot;status:WeeklyStatus}
 function WeeklySchedulePreview({period,duties,selections,status='Draft',controlNumber=weeklyDocumentCode,close}:{period:WeeklyPeriod;duties:readonly WeeklyDraftDuty[];selections:Record<number,DutySelection>;status?:WeeklyStatus;controlNumber?:string;close:()=>void}){
   const {isCurrentSession}=useDemo()
   const [printing,setPrinting]=useState(false)
@@ -96,6 +101,9 @@ function WeeklySchedulePreview({period,duties,selections,status='Draft',controlN
           </tr>)}</tbody>
         </table>
       </section>)}
+      <div className="weekly-preview-signatures" aria-label="Physical signatures">
+        {['Prepared by','Noted by','Conforme by'].map(label=><div key={label}>{label}</div>)}
+      </div>
     </article>
   return <Modal title="Preview Schedule" className="weekly-preview" wide close={close}>{dismiss=><>
     {sheet}
@@ -113,121 +121,20 @@ const selectionsFrom=(duties:readonly WeeklyDraftDuty[]):Record<number,DutySelec
   Object.fromEntries(duties.flatMap(duty=>duty.personnel?[[duty.number,duty.personnel]]:[]))
 const formatPeriod=({start,end}:WeeklyPeriod)=>`${formatReportDate(start)} – ${formatReportDate(end)}`
 
-function WeeklyHistory({draft,onPreview}:{draft:WeeklyDraft;onPreview:(preview:HistoricalPreview)=>void}){
-  if(!draft.history?.length)return null
-  return <details className="weekly-issues">
-    <summary>Schedule history</summary>
-    <ol className="weekly-history-list">{[...draft.history].reverse().map(entry=>{
-      const {date,seconds}=campusDateTime(new Date(entry.at))
-      return <li key={entry.revision}>
-        <strong>{entry.status}</strong> · {entry.actor.name} · <time dateTime={entry.at}>{formatReportDate(date)} {seconds} (Manila)</time>
-        {entry.status==='Returned for Revision'?<p>{entry.reason}</p>:<div>
-          <button type="button" className="text-button" onClick={()=>onPreview({snapshot:entry.snapshot,status:entry.status})}>Preview version {entry.revision}</button>
-          {entry.status==='Published'&&entry.acknowledgedVacancies.length>0&&<p>Acknowledged vacant duties: {entry.acknowledgedVacancies.join(', ')}.</p>}
-        </div>}
-      </li>
-    })}</ol>
-  </details>
-}
-
-function HistoricalSchedulePreview({preview,close}:{preview:HistoricalPreview;close:()=>void}){
-  return <WeeklySchedulePreview period={preview.snapshot} duties={preview.snapshot.duties} selections={selectionsFrom(preview.snapshot.duties)}
-    status={preview.status} controlNumber={preview.snapshot.controlNumber} close={close}/>
-}
-
-function ApprovalBlockers({issues,period}:{issues:ReturnType<typeof weeklyApprovalIssues>;period:WeeklyPeriod}){
-  if(!issues.blocked)return null
-  return <div className="callout amber weekly-blockers">
-    <strong>Resolve before approval</strong>
-    <ul>
-      {!validWeeklyPeriod(period)&&<li>Enter valid coverage dates.</li>}
-      {issues.unavailable.map(duty=><li key={duty.number}>{duty.personnel?.name} is unavailable · {dutyLabel(duty)}</li>)}
-      {issues.conflicts.internal.map(({first,second})=><li key={`${first.number}-${second.number}`}>{first.personnel?.name} has overlapping duties {first.number} and {second.number}.</li>)}
-      {issues.coverageOverlaps.map(row=><li key={row.id}>Coverage overlaps the published schedule for {formatPeriod(row)}.</li>)}
-      {issues.conflicts.between.map(({first,second,draft})=><li key={`${draft.id}-${first.number}-${second.number}`}>
-        {first.personnel?.name} has overlapping duty {first.number} and published duty {second.number} for {formatPeriod(draft)}.
-      </li>)}
-    </ul>
-  </div>
-}
-
-function WeeklyLifecycleControls({draft,dirty=false}:{draft:WeeklyDraft;dirty?:boolean}){
-  const {currentUser,people,weeklyDrafts,transitionWeeklySchedule}=useDemo()
-  const [action,setAction]=useState<WeeklyTransition['kind']>()
-  const [reason,setReason]=useState('')
-  const [acknowledgeVacancies,setAcknowledge]=useState(false)
-  const [error,setError]=useState('')
-  const issues=weeklyApprovalIssues(draft,draft.id,weeklyDrafts,people)
-  const canSubmit=weeklyEditable(draft)&&hasPermission(currentUser,'schedule.submit')
-  const canReview=weeklyStatus(draft)==='Pending Approval'&&hasPermission(currentUser,'schedule.approve')
-  if(!canSubmit&&!canReview)return null
-  const labels={submit:'Submit for Approval',return:'Return for Revision',publish:'Approve & Publish'}
-  function open(kind:WeeklyTransition['kind']){
-    setReason('');setAcknowledge(false);setError('');setAction(kind)
-  }
-  return <>
-    <div className="weekly-lifecycle-actions">
-      {canSubmit&&<button type="button" className="outline" disabled={dirty} onClick={()=>open('submit')}>{labels.submit}</button>}
-      {canSubmit&&dirty&&<small className="muted">Save changes before submitting.</small>}
-      {canReview&&<><button type="button" className="outline" onClick={()=>open('return')}>{labels.return}</button>
-        <button type="button" className="primary" onClick={()=>open('publish')}>{labels.publish}</button></>}
-    </div>
-    {action&&<Modal title={labels[action]} close={()=>setAction(undefined)}>{dismiss=><form onSubmit={event=>{
-      event.preventDefault()
-      const base={id:draft.id,expectedRevision:draft.revision??0}
-      const failure=transitionWeeklySchedule(action==='return'?{...base,kind:action,reason}:
-        action==='publish'?{...base,kind:action,acknowledgeVacancies}:{...base,kind:action})
-      if(failure)setError(failure)
-      else setAction(undefined)
-    }}>
-      <p><strong>{formatPeriod(draft)}</strong> · {draft.duties.length-issues.vacancies.length} assigned · {issues.vacancies.length} vacant</p>
-      {action==='return'?<Field label="Reason for revision (required)"><textarea required value={reason} onChange={event=>setReason(event.target.value)}/></Field>:<>
-        <ApprovalBlockers issues={issues} period={draft}/>
-        <p>{action==='submit'?'Submitting locks this saved version for Head review.':'Publishing preserves this reviewed version as a read-only schedule.'}</p>
-        {action==='publish'&&issues.vacancies.length>0&&<>
-          <details className="weekly-issues"><summary>View {issues.vacancies.length} vacant duties</summary>
-            <ul className="weekly-history-list">{issues.vacancies.map(duty=><li key={duty.number}>{dutyLabel(duty)}</li>)}</ul>
-          </details>
-          <label className="weekly-vacancy-ack"><input type="checkbox" checked={acknowledgeVacancies} onChange={event=>setAcknowledge(event.target.checked)}/>
-            I acknowledge these vacant duties under the provisional staffing policy.</label>
-        </>}
-      </>}
-      {error&&<p className="error-text" role="alert">{error}</p>}
-      <Footer close={dismiss}><button type="submit" className="primary" disabled={action==='return'?!reason.trim():
-        issues.blocked||(action==='publish'&&!!issues.vacancies.length&&!acknowledgeVacancies)}>{labels[action]}</button></Footer>
-    </form>}</Modal>}
-  </>
-}
-
 export function WeeklyScheduleReview({draft}:{draft:WeeklyDraft}){
-  const {people,weeklyDrafts}=useDemo()
-  const [preview,setPreview]=useState<HistoricalPreview>()
-  const heading=useRef<HTMLHeadingElement>(null)
-  const status=weeklyStatus(draft)
-  const latest=draft.history?.at(-1)
-  const current=latest&&'snapshot' in latest?latest.snapshot:undefined
-  const issues=weeklyApprovalIssues(draft,draft.id,weeklyDrafts,people)
-  useEffect(()=>{heading.current?.focus()},[])
+  const navigate=useNavigate()
+  const snapshot=finalizedDutySchedules([draft]).schedules[0]
+  if(snapshot)return <WeeklySchedulePreview period={snapshot} duties={snapshot.duties} selections={selectionsFrom(snapshot.duties)}
+    status="Finalized" close={()=>navigate(weeklySchedulePath,{replace:true})}/>
   return <section className="weekly-duty">
     <Link className="weekly-back text-button" to={weeklySchedulePath}><ArrowLeft size={16} aria-hidden="true"/>Back to Duty Schedule</Link>
-    <div className="page-heading"><div><h1 ref={heading} tabIndex={-1}>Weekly Duty Schedule</h1><p>{formatPeriod(draft)}</p></div><Badge value={status}/></div>
-    <Panel title="Schedule summary">
-      <div className="weekly-review-body">
-        <p>{draft.duties.length-issues.vacancies.length} of {draft.duties.length} duties assigned · {issues.vacancies.length} vacant</p>
-        {status==='Pending Approval'&&<ApprovalBlockers issues={issues} period={draft}/>}
-        <div className="weekly-lifecycle-actions">
-          {current&&<button type="button" className="outline" onClick={()=>setPreview({snapshot:current,status})}>Preview Schedule</button>}
-          <WeeklyLifecycleControls draft={draft}/>
-        </div>
-        <WeeklyHistory draft={draft} onPreview={setPreview}/>
-      </div>
-    </Panel>
-    {preview&&<HistoricalSchedulePreview preview={preview} close={()=>setPreview(undefined)}/>}
+    <Heading title="Preview Schedule" subtitle={formatPeriod(draft)}/>
+    <p className="callout amber" role="status">The finalized snapshot is unavailable. This record is excluded from operational coverage.</p>
   </section>
 }
 
 export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];draft?:WeeklyDraft}){
-  const {weeklyDrafts,saveWeeklyDraft}=useDemo()
+  const {weeklyDrafts,saveWeeklyDraft,finalizeWeeklySchedule}=useDemo()
   const navigate=useNavigate()
   const saving=useRef(false)
   const workspace=useRef<HTMLElement>(null)
@@ -242,7 +149,8 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
   }))
   const [showSaveError,setShowSaveError]=useState<false|'period'|'selection'>(false)
   const [showPreview,setShowPreview]=useState(false)
-  const [historyPreview,setHistoryPreview]=useState<HistoricalPreview>()
+  const [finalizeError,setFinalizeError]=useState('')
+  const [confirmFinalization,setConfirmFinalization]=useState(false)
   const [showCopy,setShowCopy]=useState(false)
   const [transfer,setTransfer]=useState<{from:number;to?:number}>()
   const [filter,setFilter]=useState('All duties')
@@ -257,8 +165,6 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
   const [announcement,setAnnouncement]=useState('')
   const {selections}=assignments
   const status=draft?weeklyStatus(draft):'Draft'
-  const dirty=!!draft&&(period.start!==draft.start||period.end!==draft.end||duties.some(duty=>selections[duty.number]?.id!==duty.personnel?.id))
-  const lastReturn=draft?.history?.at(-1)
   const assigned=Object.keys(selections).length
   const unassigned=duties.length-assigned
   const overlaps=overlappingDrafts(weeklyDrafts,period,draft?.id)
@@ -268,8 +174,8 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
   const unavailableSelections=duties.filter(duty=>selections[duty.number]&&peopleById.get(selections[duty.number].id)?.status!=='Active')
   const previousDraft=previousWeeklyDraft(weeklyDrafts,period.start,draft?.id)
   const conflicts=useMemo(()=>weeklyAssignmentConflicts(period,duties.map(duty=>({...duty,personnel:selections[duty.number]})),weeklyDrafts,draft?.id),[period,duties,selections,weeklyDrafts,draft?.id])
-  const publishedConflicts=conflicts.between.filter(conflict=>weeklyStatus(conflict.draft)==='Published')
-  const unpublishedConflicts=conflicts.between.filter(conflict=>weeklyStatus(conflict.draft)!=='Published')
+  const finalizedConflicts=conflicts.between.filter(conflict=>weeklyStatus(conflict.draft)==='Finalized')
+  const draftConflicts=conflicts.between.filter(conflict=>weeklyStatus(conflict.draft)!=='Finalized')
   const destination=transfer?.to===undefined?undefined:selections[transfer.to]
   const transferable=(number:number)=>!!selections[number]&&peopleById.get(selections[number].id)?.status==='Active'
   const transferTargets=transfer?duties.filter(duty=>duty.number!==transfer.from&&
@@ -277,7 +183,11 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
   const transferSource=transfer&&duties.find(duty=>duty.number===transfer.from)
   const transferPerson=transfer&&selections[transfer.from]
   const transferTarget=transferTargets.find(duty=>duty.number===transfer?.to)
-  const issueCount=conflicts.internal.length+conflicts.between.length+overlaps.length+unavailableSelections.length+Object.keys(assignments.skipped).length
+  const finalizationIssues=weeklyFinalizationIssues({...period,duties:duties.map(duty=>({...duty,personnel:selections[duty.number]}))},draft?.id??'',weeklyDrafts,people)
+  const blockers=Number(!validWeeklyPeriod(period))+finalizationIssues.conflicts.internal.length+
+    finalizationIssues.conflicts.between.length+finalizationIssues.coverageOverlaps.length+finalizationIssues.unavailable.length
+  const warnings=unassigned+draftConflicts.length+overlaps.filter(weeklyEditable).length+Object.keys(assignments.skipped).length
+  const issueCount=blockers+warnings-unassigned
   const selectedPerson=active.find(person=>person.id===personId)
   const selectedDuty=duties.find(duty=>duty.number===target)
   const selectedGroup=weeklyDutyGroups.find(group=>group.slots.some(number=>number===target))
@@ -327,20 +237,6 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
       const next=button??groupButton??workspace.current?.querySelector<HTMLSelectElement>('[aria-label="Filter duty assignments"]')
       next?.focus({preventScroll:true})
       if(!next||!dutyList.current?.contains(next))return
-      const target=next.getBoundingClientRect()
-      if(!draft){
-        const toolbar=workspace.current?.querySelector('.weekly-toolbar')?.getBoundingClientRect()
-        const footer=workspace.current?.querySelector('.weekly-footer')?.getBoundingClientRect()
-        if(target.top<Math.max(0,toolbar?.bottom??0)||target.bottom>Math.min(window.innerHeight,footer?.top??window.innerHeight)){
-          next.scrollIntoView({block:'center'})
-        }
-        return
-      }
-      const area=dutyList.current.getBoundingClientRect()
-      const header=next.closest('.weekly-operational-group')?.querySelector<HTMLElement>('.weekly-group-heading')
-      const top=area.top+(header&&!header.contains(next)?header.offsetHeight:0)+8
-      if(target.top<top)dutyList.current.scrollTop+=target.top-top
-      else if(target.bottom>area.bottom-8)dutyList.current.scrollTop+=target.bottom-area.bottom+8
       const visible=next.getBoundingClientRect()
       const toolbar=workspace.current?.querySelector('.weekly-toolbar')?.getBoundingClientRect()
       const footer=workspace.current?.querySelector('.weekly-footer')?.getBoundingClientRect()
@@ -458,6 +354,17 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
     focusDuty(from,destination?'restored':'exact')
   }
 
+  const draftInput=()=>({...period,id:draft?.id??crypto.randomUUID(),expectedRevision:draft?draft.revision??0:undefined,
+    duties:duties.map(duty=>({...duty,personnel:selections[duty.number]}))})
+  function finalize(){
+    if(saving.current)return
+    const input=draftInput()
+    const error=finalizeWeeklySchedule(input)
+    if(error){setFinalizeError(error);return}
+    saving.current=true
+    navigate(weeklyDraftPath+input.id,{replace:true})
+  }
+
   function save(){
     if(saving.current)return
     if(!validWeeklyPeriod(period)||duplicate){
@@ -465,8 +372,7 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
       requestAnimationFrame(()=>workspace.current?.querySelector<HTMLElement>('.weekly-save-feedback')?.focus())
       return
     }
-    if(!saveWeeklyDraft({...period,id:draft?.id??crypto.randomUUID(),expectedRevision:draft?draft.revision??0:undefined,
-      duties:duties.map(duty=>({...duty,personnel:selections[duty.number]}))})){
+    if(!saveWeeklyDraft(draftInput())){
       setShowSaveError('selection')
       return
     }
@@ -507,8 +413,7 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
       <div><h1 ref={heading} tabIndex={-1}>{draft?'Edit':'Create'} Weekly Duty Schedule</h1><p>Prepare personnel assignments for the selected coverage period.</p></div>
       <Badge value={status}/>
     </div>
-    {lastReturn?.status==='Returned for Revision'&&<p className="callout amber"><strong>Reason for revision</strong> · {lastReturn.reason}</p>}
-    <div className={draft?'panel weekly-workspace':'panel weekly-workspace weekly-workspace-create'}>
+    <div className="panel weekly-workspace">
       <div className="weekly-coverage">
         <Field label="Period start"><input type="date" value={period.start} onChange={event=>{setShowSaveError(false);setPeriod({...period,start:event.target.value})}}/></Field>
         <Field label="Period end"><input type="date" value={period.end} onChange={event=>{setShowSaveError(false);setPeriod({...period,end:event.target.value})}}/></Field>
@@ -516,9 +421,7 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
       <div className="weekly-copy-action">
         <button type="button" className="outline" disabled={!previousDraft} onClick={()=>setShowCopy(true)}>Copy Previous Schedule</button>
         {!previousDraft&&<small>No saved schedule ends before the selected start date.</small>}
-        {draft&&<WeeklyLifecycleControls draft={draft} dirty={dirty}/>}
       </div>
-      {draft&&<WeeklyHistory draft={draft} onPreview={setHistoryPreview}/>}
       <div className="weekly-toolbar">
         <button type="button" className="outline" disabled={!assignments.undo.length} onClick={undo}><Undo2 size={15} aria-hidden="true"/>Undo</button>
         <button ref={personnelToggle} type="button" className="outline" aria-expanded={wide?sidebarOpen:drawerOpen} aria-haspopup={wide?undefined:'dialog'}
@@ -540,6 +443,7 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
       <details className="weekly-issues">
         <summary>Draft review · {issueCount} {issueCount===1?'issue':'issues'} · {unassigned} vacant</summary>
         <div className="weekly-issue-body">
+          {!validWeeklyPeriod(period)&&<p>Enter a valid coverage period before finalizing.</p>}
           {unassigned>0&&<button type="button" className="text-button" onClick={()=>revealDuty(duties.find(duty=>!selections[duty.number])!.number)}>Review first vacant duty</button>}
           {conflicts.internal.length>0&&<section aria-label="Conflicts within this draft"><h3>Conflicts within this draft</h3><ul>
             {conflicts.internal.map(({first,second})=><li key={`${first.number}-${second.number}`}>
@@ -549,7 +453,7 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
             </li>)}
           </ul></section>}
           {([
-            ['Conflicts with published schedules',publishedConflicts],['Conflicts with other drafts',unpublishedConflicts],
+            ['Conflicts with finalized schedules',finalizedConflicts],['Conflicts with other drafts',draftConflicts],
           ] as const).map(([label,rows])=>rows.length>0&&<section key={label} aria-label={label}><h3>{label}</h3><ul>
             {rows.map(({first,second,draft:other})=><li key={`${other.id}-${first.number}-${second.number}`}>
               <strong>{first.personnel?.name}</strong>
@@ -558,7 +462,10 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
             </li>)}
           </ul></section>)}
           {overlaps.length>0&&<section aria-label="Coverage period overlaps"><h3>Coverage period overlaps</h3>
-            <p className="weekly-save-feedback" role="status">This period overlaps {duplicate?'an existing schedule with the same dates.':'another schedule. You can still save it.'}</p>
+            <p className="weekly-save-feedback" role="status">{finalizationIssues.coverageOverlaps.length
+              ?'This period overlaps a Finalized schedule. Resolve the overlap before finalizing.'
+              :duplicate?'Another draft uses these exact dates. Choose a different period to save a separate draft.'
+              :'This period overlaps another draft. You can still save it.'}</p>
             <ul>{overlaps.map(other=><li key={other.id}>{formatPeriod(other)} · {weeklyStatus(other)}</li>)}</ul>
           </section>}
           {unavailableSelections.length>0&&<section aria-label="Unavailable personnel"><h3>Unavailable personnel</h3>
@@ -673,7 +580,8 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
         <div className="weekly-footer-actions">
           <button type="button" className="outline" onClick={()=>setShowPreview(true)}><FileText size={15} aria-hidden="true"/>Preview Schedule</button>
           <Link className="outline" to={weeklySchedulePath}>Cancel</Link>
-          <button type="button" className="primary weekly-save-button" onClick={save}>Save Draft</button>
+          <button type="button" className="outline weekly-save-button" onClick={save}>Save Draft</button>
+          <button type="button" className="primary" disabled={finalizationIssues.blocked} onClick={()=>{setFinalizeError('');setConfirmFinalization(true)}}>Finalize Schedule</button>
         </div>
       </div>
     </div>
@@ -706,7 +614,12 @@ export function WeeklyDutyWorkspace({people,draft}:{people:readonly Person[];dra
       <Footer close={dismiss}><button type="button" className="primary" disabled={!transferTarget||!transferable(transfer.from)}
         onClick={()=>{applyTransfer();setTransfer(undefined)}}>{destination?'Swap Assignments':'Move Assignment'}</button></Footer>
     </>}</Modal>}
+    {confirmFinalization&&<Modal title="Finalize Schedule" close={()=>setConfirmFinalization(false)}>{dismiss=><>
+      <p>Finalize {formatPeriod(period)}? The roster will become read-only and take effect on its coverage dates.</p>
+      {unassigned>0&&<p className="callout amber">{unassigned} vacant {unassigned===1?'duty':'duties'} will remain unassigned.</p>}
+      {finalizeError&&<p role="alert" className="error-text">{finalizeError}</p>}
+      <Footer close={dismiss}><button type="button" className="primary" onClick={finalize}>Finalize Schedule</button></Footer>
+    </>}</Modal>}
     {showPreview&&<WeeklySchedulePreview period={period} duties={duties} selections={selections} status={status} close={()=>setShowPreview(false)}/>}
-    {historyPreview&&<HistoricalSchedulePreview preview={historyPreview} close={()=>setHistoryPreview(undefined)}/>}
   </section>
 }

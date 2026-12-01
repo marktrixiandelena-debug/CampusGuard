@@ -1,4 +1,4 @@
-import { personnelAssignmentsPath } from '../../app/navigation'
+import { weeklySchedulePath } from '../personnel/WeeklyDutySchedule'
 import { useCampusMinute } from '../../shared/hooks/useCampusDate'
 import { useState } from 'react'
 import { Link } from 'react-router'
@@ -8,7 +8,7 @@ import { canAccessPath } from '../auth/auth-data'
 import { overviewTabs } from '../../app/navigation'
 import { useDemo } from '../../app/store'
 import { formatReportDate } from '../reporting/reporting'
-import { publishedDutyCounts } from '../personnel/deployment'
+import { finalizedDutyCounts } from '../personnel/deployment'
 import { dashboardHref, getDashboardSummary, logbooks, recentLogbookEntries } from './dashboard-data'
 import type { Logbook } from './dashboard-data'
 import './dashboard.css'
@@ -21,7 +21,7 @@ export default function Dashboard(){
   const counts=getDashboardSummary(db,campusToday)
   const today=db.getEffectiveDuties(campusToday,campusToday)
   const onDuty=today.filter(row=>row.startAt<=now&&now<row.endAt)
-  const coverage={today:publishedDutyCounts(today,db.people),now:publishedDutyCounts(onDuty,db.people)}
+  const coverage={today:finalizedDutyCounts(today,db.people),now:finalizedDutyCounts(onDuty,db.people)}
   const drillTime=today.some(row=>row.reassignment)&&!seconds.endsWith(':00')?seconds:time
   const [logbook,setLogbook]=useState<Logbook>('incidents')
   const recent=recentLogbookEntries(db,logbook)
@@ -29,8 +29,8 @@ export default function Dashboard(){
     {key:'visitors',label:'Visitor entries today',value:counts.visitors,note:`Admitted visits - ${formatReportDate(campusToday)} (Manila)`,action:'View visitor logbook',icon:DoorOpen,color:'blue',href:dashboardHref('/visitors',{view:'today-entries'})},
     {key:'incidents',label:'Incidents to follow up',value:counts.unresolved,note:'Open or monitored · all dates',action:'Review incidents',icon:ShieldAlert,color:'red',href:dashboardHref('/incidents',{view:'unresolved'})},
     {key:'items',label:'Found items to return',value:counts.awaitingReturn,note:'Awaiting return · all dates',action:'View found items',icon:PackageSearch,color:'amber',href:dashboardHref('/lost-found',{view:'awaiting-return'})},
-    {key:'guards',label:'Scheduled Today',value:coverage.today.staff,note:'Eligible personnel across today’s effective duty windows',action:'View personnel assignments',icon:UsersRound,color:'teal',href:dashboardHref(personnelAssignmentsPath,{date:campusToday})},
-    {key:'on-duty',label:'Currently on Duty',value:coverage.now.staff,note:`Effective duty window at ${drillTime} · Attendance unverified`,action:'View current duty windows',icon:UsersRound,color:'teal',href:dashboardHref(personnelAssignmentsPath,{date:campusToday,time:drillTime,...(today.some(row=>row.reassignment)?{at:new Date(now).toISOString()}:{})})},
+    {key:'guards',label:'Scheduled Today',value:coverage.today.staff,note:'Eligible personnel across today’s effective duty windows',action:'View duty schedules',icon:UsersRound,color:'teal',href:dashboardHref(weeklySchedulePath,{date:campusToday})},
+    {key:'on-duty',label:'Currently on Duty',value:coverage.now.staff,note:`Effective duty window at ${drillTime} · Attendance unverified`,action:'View current duty schedules',icon:UsersRound,color:'teal',href:dashboardHref(weeklySchedulePath,{date:campusToday,time:drillTime,...(today.some(row=>row.reassignment)?{at:new Date(now).toISOString()}:{})})},
   ]
   const attention=[
     {key:'open',label:'Open incidents',value:counts.open,description:'Review cases that still need a response.',tone:'red',href:dashboardHref('/incidents',{view:'open'})},
@@ -41,15 +41,15 @@ export default function Dashboard(){
   const actions=[
     {label:'Record an incident',note:'Open a new incident report',icon:ShieldAlert,href:dashboardHref('/incidents',{action:'new'})},
     {label:'Record a lost or found item',note:'Add an item to the logbook',icon:PackagePlus,href:dashboardHref('/lost-found',{action:'new'})},
-    {label:'View personnel assignments',note:'See today’s published duty windows',icon:CalendarDays,href:dashboardHref(personnelAssignmentsPath,{date:campusToday})},
-    {label:'Prepare daily report',note:'Open the report setup for the sample date',icon:FileText,href:dashboardHref('/reports')},
+    {label:'View duty schedules',note:'See today’s finalized duty windows',icon:CalendarDays,href:dashboardHref(weeklySchedulePath,{date:campusToday})},
+    {label:'Prepare daily report',note:'Open report settings for the current Manila date',icon:FileText,href:dashboardHref('/reports')},
   ]
 
   return <div className="dashboard-page">
-    <div className="page-heading"><div><h1>Security Dashboard</h1><p>Review the logbooks and follow up on work that needs attention.</p></div><span className="data-badge">ILLUSTRATIVE DATA</span></div>
+    <div className="page-heading"><div><h1>Security Dashboard</h1><p>Review the logbooks and follow up on work that needs attention.</p></div></div>
     <Tabs rows={overviewTabs.filter(tab=>canAccessPath(db.currentUser,tab.to))}/>
     <div className="dashboard-date"><CalendarDays size={17} aria-hidden="true"/><strong>{formatReportDate(campusToday,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</strong><span>Asia/Manila · Attendance is unverified</span></div>
-    {db.publishedUnavailable&&<p className="callout amber">A published schedule snapshot is unavailable. Its duties are excluded.</p>}
+    {db.finalizedUnavailable&&<p className="callout amber">A finalized schedule snapshot is unavailable. Its duties are excluded.</p>}
     <section className="summaries dashboard-summaries" aria-label="Operations summary">
       {cards.map(card=><Link to={card.href} className={`panel summary dashboard-kpi dashboard-${card.color}`} key={card.key} data-metric={card.key}>
         <div className="dashboard-kpi-heading"><h2>{card.label}</h2><card.icon size={20} aria-hidden="true"/></div>
@@ -78,7 +78,7 @@ export default function Dashboard(){
       {recent.length?<>
         <div className="dashboard-logbook-columns" aria-hidden="true"><span>Date and time</span><span>Record</span><span>Location</span><span>Current status</span><span/></div>
         <ul className="dashboard-logbook-entries" aria-label={`Recent ${logbooks[logbook].label.toLowerCase()} records`}>{recent.map(entry=><li key={entry.id}>
-          <time dateTime={`${entry.date}T${entry.time}+08:00`}><span>{formatReportDate(entry.date)}</span><small>{entry.time}</small></time>
+          <time dateTime={'entryAt' in entry&&typeof entry.entryAt==='string'?entry.entryAt:undefined}><span>{entry.date?formatReportDate(entry.date):'Date not recorded'}</span><small>{entry.time}</small></time>
           <div className="dashboard-record-name"><strong>{entry.title}</strong><small>{entry.id}</small></div>
           <span className="dashboard-record-location">{entry.location}</span>
           <span className="dashboard-record-status"><Badge value={entry.status}/></span>

@@ -4,11 +4,11 @@ export type UserRole='Security Head'|'Detachment Officer'|'Security Guard'
 export type Permission=
   |'dashboard.read'|'dashboard.overview'|'dashboard.ownDuties'|'help.read'
   |'accounts.manage'|'account.pin.change'|'reports.read'|'personnel.read'|'personnel.private.read'|'personnel.write'|'personnel.activity.read'
-  |'deployment.read'|'deployment.map.write'|'schedule.draft.read'|'schedule.draft.write'
+  |'deployment.read'|'schedule.draft.read'|'schedule.draft.write'
   |'visitors.read'|'visitors.monitor'|'visitors.identity.lookup'|'visitors.identity.lookup.all'|'visitors.checkIn'|'visitors.checkOut'
-  |'incidents.read'|'incidents.create'|'incidents.review'|'incidents.own.read'|'incidents.initial.create'|'incidents.prepareFormalReport'|'incidents.approveFormalReport'
+  |'incidents.read'|'incidents.review'|'incidents.own.read'|'incidents.initial.create'|'incidents.prepareFormalReport'|'incidents.approveFormalReport'
   |'lostFound.read'|'lostFound.record'|'lostFound.edit'|'lostFound.documents.write'|'lostFound.match'|'lostFound.verify'|'lostFound.recover'|'lostFound.turnover.preview'|'lostFound.release'
-  |'schedule.submit'|'schedule.approve'|'reassignment.request'|'reassignment.approve'
+  |'schedule.finalize'|'reassignment.request'|'reassignment.approve'
 export type AccountSummary={id:string;role:UserRole;personId:string;enabled:boolean;gates:string[];prepareFormalReport:boolean}
 export type MockAccount=AccountSummary & {credential:string}
 export type SessionUser={accountId:string;name:string;role:UserRole;personId:string;gates:string[];prepareFormalReport:boolean}
@@ -24,13 +24,13 @@ export const demoAccountIds={
 const permissions:Record<UserRole,readonly Permission[]>={
   'Security Head':[
     'dashboard.read','dashboard.overview','help.read','accounts.manage','reports.read',
-    'personnel.read','personnel.private.read','personnel.write','personnel.activity.read','deployment.read','deployment.map.write',
+    'personnel.read','personnel.private.read','personnel.write','personnel.activity.read','deployment.read',
     'schedule.draft.read','schedule.draft.write','visitors.read','visitors.identity.lookup','visitors.identity.lookup.all','visitors.checkIn','visitors.checkOut',
-    'incidents.read','incidents.create','incidents.review','incidents.prepareFormalReport','incidents.approveFormalReport',
+    'incidents.read','incidents.initial.create','incidents.review','incidents.prepareFormalReport','incidents.approveFormalReport',
     'lostFound.read','lostFound.record','lostFound.edit','lostFound.documents.write','lostFound.match','lostFound.verify','lostFound.recover','lostFound.turnover.preview','lostFound.release',
-    'schedule.approve','reassignment.approve',
+    'schedule.finalize','reassignment.approve',
   ],
-  'Detachment Officer':['dashboard.read','help.read','personnel.read','schedule.draft.read','schedule.draft.write','schedule.submit','visitors.monitor','reassignment.request',
+  'Detachment Officer':['dashboard.read','help.read','personnel.read','schedule.draft.read','schedule.draft.write','schedule.finalize','visitors.monitor','incidents.initial.create','incidents.own.read','reassignment.request',
     'lostFound.read','lostFound.record','lostFound.edit','lostFound.documents.write','lostFound.match','lostFound.verify','lostFound.recover','lostFound.turnover.preview'],
   'Security Guard':['dashboard.read','dashboard.ownDuties','account.pin.change','help.read','visitors.read','visitors.identity.lookup','visitors.checkIn','visitors.checkOut','incidents.own.read','incidents.initial.create'],
 }
@@ -59,7 +59,7 @@ export function canDeactivatePersonnel(accounts:readonly AccountSummary[],person
 
 const routePermissions:Readonly<Record<string,Permission>>={
   '/dashboard':'dashboard.read','/visitors':'visitors.read','/help':'help.read','/analytics':'reports.read','/reports':'reports.read',
-  '/incidents':'incidents.read','/my-incidents':'incidents.own.read','/lost-found':'lostFound.read','/accounts':'accounts.manage',
+  '/incidents':'incidents.read','/my-incidents':'incidents.own.read','/incident-reports':'incidents.prepareFormalReport','/lost-found':'lostFound.read','/accounts':'accounts.manage',
   '/my-duty':'dashboard.ownDuties','/my-activity':'dashboard.ownDuties','/my-account':'dashboard.ownDuties',
   '/personnel':'personnel.read','/personnel/activity-history':'personnel.activity.read',
   '/personnel/assignments':'deployment.read','/personnel/campus-posts':'deployment.read','/personnel/duty-schedule/selected-shift':'deployment.read',
@@ -160,7 +160,7 @@ export function authReducer(state:AuthState,action:AuthAction):AuthState{
   }
   const change=action.change
   if(change.kind==='access'||(change.kind==='create'&&change.gates?.length)){
-    errors.form='Guard gate access is determined by published RFID entrance duties.'
+    errors.form='Guard gate access is determined by finalized RFID entrance duties.'
     return fail()
   }
   if(change.kind==='create'){

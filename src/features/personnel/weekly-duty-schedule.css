@@ -30,7 +30,7 @@
 .reassignment-decisions{padding-inline-start:20px;overflow-wrap:anywhere}
 .weekly-back{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:600;text-decoration:none}
 .weekly-back+.page-heading{margin-top:0}
-.weekly-workspace{--duty-list-height:clamp(230px,46dvh,510px);padding:0 16px;min-width:0}
+.weekly-workspace{padding:0 16px;min-width:0}
 .weekly-coverage{display:flex;flex-wrap:wrap;gap:10px 14px;padding:14px 0;border-bottom:1px solid var(--border)}
 .weekly-coverage .field{margin:0;flex:0 1 200px;min-width:0}
 .weekly-coverage input{min-height:42px;min-width:0}
@@ -58,12 +58,9 @@
 .weekly-layout.with-personnel{grid-template-columns:minmax(0,1fr) minmax(240px,27%);gap:15px}
 .weekly-roster{min-width:0}
 .weekly-duty-list{
-  max-height:var(--duty-list-height);overflow-y:auto;overscroll-behavior-y:contain;scrollbar-gutter:stable;
   padding:0 4px 4px;border-block:1px solid var(--border);border-radius:4px;scroll-padding-top:44px;
 }
 .weekly-duty-list:focus-visible{outline-offset:2px}
-.weekly-workspace-create .weekly-duty-list{max-height:none;overflow:visible;scrollbar-gutter:auto}
-.weekly-workspace-create .weekly-group-heading{position:static}
 .weekly-assignment-heading,.weekly-footer{
   display:flex;justify-content:space-between;align-items:center;gap:8px 14px;flex-wrap:wrap;
 }
@@ -80,7 +77,7 @@
 .weekly-group-actions button{min-height:32px}
 .weekly-group-actions button:disabled{opacity:.5}
 .weekly-operational-group+.weekly-operational-group{border-top:1px solid var(--info-border)}
-.weekly-group-heading{position:sticky;top:0;z-index:1}
+.weekly-group-heading{position:static}
 .weekly-group-heading button{
   display:flex;align-items:center;gap:6px;width:100%;min-height:42px;padding:6px 9px;
   border:0;background:var(--info-bg);text-align:left;color:var(--navy);font-weight:700;
@@ -128,7 +125,7 @@
 .weekly-no-duties{padding:12px 8px}
 .weekly-personnel{
   position:sticky;top:58px;margin-top:10px;padding:11px 10px 5px;
-  max-height:min(calc(var(--duty-list-height) + 43px),calc(100dvh - 130px));
+  max-height:calc(100dvh - 180px);
   display:flex;flex-direction:column;min-width:0;
 }
 .weekly-personnel h2{font-size:14px;font-weight:700;margin:0 0 8px}
@@ -215,7 +212,7 @@ dialog.weekly-personnel-dialog[open]{
   .weekly-back+.page-heading{display:grid;grid-template-columns:minmax(0,1fr) auto}
   .weekly-record-table thead{display:none}
   .weekly-record-table .empty{padding:24px 12px}
-  .weekly-workspace{--duty-list-height:clamp(190px,40dvh,370px);padding:0 12px}
+  .weekly-workspace{padding:0 12px}
   .weekly-record-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:8px 12px;border-top:1px solid var(--border)}
   .weekly-record-row :is(th,td){padding:3px 0;border:0;text-align:left}
   .weekly-record-row th{grid-column:1/-1;width:auto}
@@ -241,16 +238,10 @@ dialog.weekly-personnel-dialog[open]{
 }
 
 .weekly-print-root{display:none}
+.weekly-preview-signatures{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:24px 16px;margin-top:28px;break-inside:avoid}
+.weekly-preview-signatures>div{padding-top:24px;border-bottom:1px solid currentColor;font-size:12px}
 .weekly-lifecycle-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
 .weekly-lifecycle-actions button,.weekly-lifecycle-actions select{min-height:44px}
-.weekly-review-body{display:grid;gap:12px;padding:0 16px 16px}
-.weekly-history-list{padding:0 16px 12px 32px;margin-block:0;overflow-wrap:anywhere}
-.weekly-history-list li+li{margin-top:8px}
-.weekly-history-list button{min-height:44px;text-decoration:underline;text-underline-offset:2px}
-.weekly-history-list p{white-space:pre-wrap}
-.weekly-vacancy-ack{display:flex;align-items:center;gap:10px;min-height:44px}
-.weekly-vacancy-ack input{flex:none}
-.weekly-blockers ul{padding-left:20px;margin-block:6px 0}
 @media print{
   body:has(>.weekly-print-root){margin:0!important;padding:0!important;background:#fff!important}
   body:has(>.weekly-print-root)>:not(.weekly-print-root){display:none!important}

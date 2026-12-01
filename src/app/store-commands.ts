@@ -1,16 +1,15 @@
 import { locations, personnelDesignations, personnelResponsibilities } from '../data/data.ts'
-import type { Activity, Assignment, Incident, InitialIncidentFacts, Item, OperationalAttribution, Person, Visit } from '../data/data.ts'
+import type { Activity, ActivityTarget, Assignment, Incident, Item, OperationalAttribution, Person, Visit } from '../data/data.ts'
 import { authReducer, canDeactivatePersonnel, canUseGate, hasPermission, resolveSession } from '../features/auth/auth-data.ts'
 import type { AccountChange, AuthState, MockAccount, PinChange, SessionUser, UserRole } from '../features/auth/auth-data.ts'
-import { campusDateTime, exactReturningProfiles, visitorReducer } from '../features/visitors/visitor-data.ts'
+import { campusDateTime, exactReturningProfiles, visitorName, visitorReducer } from '../features/visitors/visitor-data.ts'
 import type { CheckInInput, CheckOutInput, VisitorAction, VisitorProfile, VisitorState } from '../features/visitors/visitor-data.ts'
-import { publishedDutySchedules, rfidEntranceGate } from '../features/personnel/deployment.ts'
+import { finalizedDutySchedules, rfidEntranceGate } from '../features/personnel/deployment.ts'
 import type { CampusPost, DutyPostLinks } from '../features/personnel/deployment.ts'
 import { campusInstant, effectiveDutyWindows, reassignmentStatus, validateReassignment } from '../features/personnel/reassignment.ts'
 import type { Reassignment, ReassignmentChange } from '../features/personnel/reassignment.ts'
-import { canonicalWeeklyDraft, overlappingDrafts, snapshotWeeklySchedule, validWeeklyPeriod, weeklyApprovalIssues, weeklyEditable, weeklyStatus } from '../features/personnel/weekly-draft.ts'
-import type { WeeklyDraft, WeeklyDraftInput, WeeklyTransition } from '../features/personnel/weekly-draft.ts'
-import { weeklyDuties } from '../features/personnel/weekly-duty-template.ts'
+import { canonicalWeeklyDraft, migrateWeeklyDraft, overlappingDrafts, snapshotWeeklySchedule, validWeeklyPeriod, weeklyFinalizationIssues, weeklyEditable } from '../features/personnel/weekly-draft.ts'
+import type { WeeklyDraft, WeeklyDraftInput, StoredWeeklyDraft } from '../features/personnel/weekly-draft.ts'
 import { canEditItem, changeItemRecords } from '../features/lost-found/item-matching.ts'
 import type { ItemChange } from '../features/lost-found/item-matching.ts'
 import { itemDocumentPrefill, itemDocumentTemplate, ordinaryItemDocumentId, recordItemRelease } from '../features/lost-found/item-documents.ts'
@@ -18,21 +17,23 @@ import type { ItemDocument, NewItemDocument } from '../features/lost-found/item-
 import { buildItemRecord } from '../features/lost-found/item-intake.ts'
 import type { ItemIntake } from '../features/lost-found/item-intake.ts'
 import { situationStatuses, validIncidentFacts } from '../features/incidents/incident-data.ts'
+import { changeFormalReport } from '../features/incidents/incident-workflow.ts'
+import type { CaseChange, CaseEntry, IncidentCase, IncidentCases } from '../features/incidents/incident-workflow.ts'
 
 type SeedRecords={
   people:Person[];incidents:Incident[];assignments:Assignment[];items:Item[];accounts:MockAccount[];
-  activities:Activity[];visitorProfiles:VisitorProfile[];visits:Visit[];demoMode:boolean;weeklyDrafts?:WeeklyDraft[]
+  activities:Activity[];visitorProfiles:VisitorProfile[];visits:Visit[];demoMode:boolean;weeklyDrafts?:StoredWeeklyDraft[];posts?:CampusPost[];dutyPostLinks?:DutyPostLinks;mapPhoto?:string
 }
 
 export function initialStoreState(records:SeedRecords){
   const auth:AuthState={accounts:records.accounts,sessionId:null,sessionKey:null,result:null,activities:[],demoMode:records.demoMode}
   const visitor:VisitorState={profiles:records.visitorProfiles,visits:records.visits,result:null}
   return {
-    auth,visitor,people:records.people,incidents:records.incidents,assignments:records.assignments,items:records.items,
-    itemDocuments:[] as ItemDocument[],weeklyDrafts:records.weeklyDrafts??[],reassignments:[] as Reassignment[],
+    auth,visitor,people:records.people,incidents:records.incidents,incidentCases:{} as IncidentCases,assignments:records.assignments,items:records.items,
+    itemDocuments:[] as ItemDocument[],weeklyDrafts:(records.weeklyDrafts??[]).map(migrateWeeklyDraft),reassignments:[] as Reassignment[],
     activities:records.activities,rosterStates:{} as Record<string,string>,
-    posts:locations.map<CampusPost>((name,i)=>({id:`post-${i+1}`,name,legacyName:name})),
-    dutyPostLinks:{} as DutyPostLinks,mapPhoto:undefined as string|undefined,
+    posts:records.posts??locations.map<CampusPost>((name,i)=>({id:`post-${i+1}`,name,legacyName:name})),
+    dutyPostLinks:records.dutyPostLinks??{},mapPhoto:records.mapPhoto,
   }
 }
 
@@ -48,14 +49,6 @@ type PersonnelChange=
   |{kind:'status';id:string;status:'Active'|'Inactive'}
   |{kind:'photo';id:string;photo?:string}
 
-type MapChange=
-  |{kind:'add';name:string}
-  |{kind:'rename';id:string;name:string}
-  |{kind:'pin';id:string;pin:NonNullable<CampusPost['pin']>}
-  |{kind:'remove';id:string}
-  |{kind:'photo';photo?:string}
-  |{kind:'links';id:string;duties:number[]}
-
 export const sessionFor=(state:StoreState)=>resolveSession(state.auth.accounts,state.auth.sessionId,state.people)
 export const sessionKeyFor=(state:StoreState)=>sessionFor(state)?state.auth.sessionKey:null
 
@@ -64,7 +57,7 @@ export function operationalSession(state:StoreState,when:{date:string;time:strin
   const date=typeof when==='number'?campusDateTime(new Date(when)).date:when.date
   const at=typeof when==='number'?when:campusInstant(date,when.time)
   const active=actor&&(actor.role==='Security Guard'||includeHeadDuty)
-    ?effectiveDutyWindows(publishedDutySchedules(state.weeklyDrafts).schedules,state.reassignments,date,date,{at,personId:actor.personId}):[]
+    ?effectiveDutyWindows(finalizedDutySchedules(state.weeklyDrafts).schedules,state.reassignments,date,date,{at,personId:actor.personId}):[]
   const duty=active.length===1?active[0]:undefined
   const gate=duty&&rfidEntranceGate(duty.duty)
   return {actor:actor?.role==='Security Guard'?{...actor,gates:gate?[gate]:[]}:actor,duty,gate}
@@ -85,9 +78,10 @@ function operationalAttribution(state:StoreState,{actor,duty,gate}:ReturnType<ty
 
 const validPhoto=(photo?:string)=>photo===undefined||/^data:image\/[\w.+-]+[;,]/i.test(photo)
 
-function addActivity(state:StoreState,actor:SessionUser,event:string,detail:string,affectedRosters:readonly string[]=[]){
-  const {date,seconds:time}=campusDateTime()
-  const activity:Activity={id:crypto.randomUUID(),date,time,event,detail,actor:actor.name,actorId:actor.accountId,personId:actor.personId}
+function addActivity(state:StoreState,actor:SessionUser,event:string,detail:string,
+  {affectedRosters=[],target,at=new Date().toISOString()}:{affectedRosters?:readonly string[];target?:ActivityTarget;at?:string}={}){
+  const {date,seconds:time}=campusDateTime(new Date(at))
+  const activity:Activity={id:crypto.randomUUID(),date,time,at,event,detail,actor:actor.name,actorId:actor.accountId,personId:actor.personId,target}
   const rosterStates=affectedRosters.length?
     Object.fromEntries(Object.entries(state.rosterStates).filter(([key])=>!affectedRosters.includes(key))):state.rosterStates
   return {...state,activities:[activity,...state.activities],rosterStates}
@@ -101,9 +95,6 @@ function validProfile(people:Person[],profile:PersonnelProfile,id?:string):Perso
     people.some(row=>row.id!==id&&row.uncId===uncId.trim()))return
   return {uncId:uncId.trim(),name:name.trim(),position,contact:contact.trim(),designation,organizationalResponsibility}
 }
-
-export const canRemoveCampusPost=(state:Pick<StoreState,'dutyPostLinks'|'assignments'>,post:CampusPost)=>
-  !Object.values(state.dutyPostLinks).some(ids=>ids?.includes(post.id))&&!state.assignments.some(row=>row.location===post.legacyName)
 
 export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState)=>void){
   let returningSelection:{sessionKey:string|null;token:string;dutyId:string;profileId:string;fullName:string}|undefined
@@ -171,95 +162,123 @@ export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState
       const person={...current,status}
       const affected=state.assignments.filter(row=>row.personId===current.id).map(row=>`${row.date}|${row.start}|${row.end}`)
       const event=status==='Inactive'?'Personnel deactivated':'Personnel reactivated'
-      const next=addActivity({...state,people:state.people.map(row=>row.id===current.id?person:row)},actor,event,`${person.uncId} · Profile status: ${status}`,affected)
+      const next=addActivity({...state,people:state.people.map(row=>row.id===current.id?person:row)},actor,event,`${person.uncId} · Profile status: ${status}`,{affectedRosters:affected})
       commit(next)
       return person
     }
     if(change.kind!=='photo'||!validPhoto(change.photo))return
     const person={...current,photo:change.photo}
-    commit({...state,people:state.people.map(row=>row.id===current.id?person:row)})
+    commit(addActivity({...state,people:state.people.map(row=>row.id===current.id?person:row)},actor,'Personnel photo updated',person.uncId))
     return person
   }
-  function changeCampusMap(change:MapChange){
-    const state=read(),actor=sessionFor(state)
-    if(!actor||!hasPermission(actor,'deployment.map.write'))return
-    if(change.kind==='photo'){
-      if(!validPhoto(change.photo))return
-      const event=change.photo?(state.mapPhoto?'Campus map replaced':'Campus map uploaded'):'Campus map removed'
-      const posts=state.posts.map(post=>({...post,pin:undefined}))
-      commit(addActivity({...state,posts,mapPhoto:change.photo},actor,event,'UNC campus map'))
-      return true
-    }
-    if(change.kind==='add'||change.kind==='rename'){
-      const name=change.name.trim(),id=change.kind==='rename'?change.id:crypto.randomUUID()
-      if(!name||name.length>80||state.posts.some(post=>post.id!==id&&post.name.toLowerCase()===name.toLowerCase()))return
-      const previous=change.kind==='rename'?state.posts.find(post=>post.id===id):undefined
-      if(change.kind==='rename'&&!previous)return
-      if(previous?.name===name)return previous
-      const post={...previous,id,name}
-      const posts=previous?state.posts.map(row=>row.id===id?post:row):[...state.posts,post]
-      commit(addActivity({...state,posts},actor,previous?'Campus post renamed':'Campus post created',previous?previous.name+' → '+name:name))
-      return post
-    }
-    const post=state.posts.find(row=>row.id===change.id)
-    if(!post)return
-    switch(change.kind){
-      case 'remove':
-        if(!canRemoveCampusPost(state,post))return
-        commit(addActivity({...state,posts:state.posts.filter(row=>row.id!==post.id)},actor,'Campus post removed',post.name))
-        break
-      case 'pin': {
-        const {x,y}=change.pin
-        if(!state.mapPhoto||!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>100||y<0||y>100)return
-        const posts=state.posts.map(row=>row.id===post.id?{...row,pin:{x,y}}:row)
-        commit(addActivity({...state,posts},actor,post.pin?'Campus post moved':'Campus post pin placed',post.name))
-        break
-      }
-      case 'links': {
-        const checked=new Set(change.duties)
-        if(change.duties.some(number=>!weeklyDuties.some(duty=>duty.number===number)))return
-        if(weeklyDuties.every(duty=>checked.has(duty.number)===!!state.dutyPostLinks[duty.number]?.includes(post.id)))return
-        const dutyPostLinks=Object.fromEntries(weeklyDuties.map(duty=>[duty.number,[
-          ...(state.dutyPostLinks[duty.number]??[]).filter(id=>id!==post.id),...(checked.has(duty.number)?[post.id]:[]),
-        ]]))
-        commit(addActivity({...state,dutyPostLinks},actor,'Campus post duty links updated',post.name))
-        break
-      }
-      default:return
-    }
-    return true
-  }
   const nextIncidentId=(incidents:Incident[])=>`INC-2026-${String(Math.max(0,...incidents.map(row=>Number(row.id.split('-')[2])||0))+1).padStart(3,'0')}`
-  function saveIncident(fields:Omit<Incident,'id'|'reportStatus'|'initialSubmission'|'photo'>,existingId?:string){
+  const incidentStamp=(actor:SessionUser)=>({id:crypto.randomUUID(),at:new Date().toISOString(),
+    actor:{accountId:actor.accountId,personId:actor.personId,name:actor.name}})
+  function appendCaseEntry(record:IncidentCase|undefined,entry:CaseEntry):IncidentCase{
+    return {...record,entries:[...(record?.entries??[]),entry]}
+  }
+  function saveIncident(fields:Omit<Incident,'id'|'reportStatus'|'initialSubmission'|'photo'>,existingId:string){
     const state=read(),actor=sessionFor(state)
-    if(!hasPermission(actor,existingId?'incidents.review':'incidents.create'))return false
-    const existing=existingId?state.incidents.find(row=>row.id===existingId):undefined
-    if((existingId&&!existing)||!validIncidentFacts(fields)||!situationStatuses.includes(fields.status)||
+    if(!actor||!hasPermission(actor,'incidents.review'))return false
+    const existing=state.incidents.find(row=>row.id===existingId)
+    if(!existing||!validIncidentFacts(fields,existing.type)||!situationStatuses.includes(fields.status)||
       (fields.personnel&&fields.personnel!==existing?.personnel&&!state.people.some(person=>person.id===fields.personnel&&person.status==='Active')))return false
-    const id=existing?.id??nextIncidentId(state.incidents)
+    const id=existing.id
     const {type,date,time,location,personnel,reporter,status,people,description,observations,actions,evidence}=fields
     const record={...existing,id,type,date,time,location,personnel,reporter,status,people,description,observations,actions,evidence,reportStatus:existing?.reportStatus??'Draft'}
-    commit({...state,incidents:existing?state.incidents.map(row=>row.id===existing.id?record:row):[record,...state.incidents]})
+    let incidentCases=state.incidentCases
+    if(existing){
+      const changes=[]
+      if(status!==existing.status)changes.push(`Situation changed from ${existing.status} to ${status}`)
+      if(personnel!==existing.personnel)changes.push('Responder changed to '+(state.people.find(row=>row.id===personnel)?.name??'Unassigned'))
+      if((['type','date','time','location','reporter','people','description','observations','actions','evidence'] as const)
+        .some(key=>existing[key]!==record[key]))changes.push('Case details updated')
+      if(changes.length)incidentCases={...incidentCases,[id]:appendCaseEntry(incidentCases[id],
+        {...incidentStamp(actor),kind:'Case updated',text:changes.join(' · ')})}
+    }
+    commit({...state,incidentCases,incidents:state.incidents.map(row=>row.id===id?record:row)})
     return true
   }
-  function submitInitialIncident(input:InitialIncidentFacts){
+  function submitInitialIncident(input:Pick<Incident,'location'|'description'|'photo'>){
     const state=read(),now=new Date()
-    const session=operationalSession(state,now.getTime()),actor=session.actor
-    if(!actor||!hasPermission(actor,'incidents.initial.create')||!validIncidentFacts(input)||!validPhoto(input.photo))return false
-    const {type,date,time,location,people,description,observations,actions,evidence,photo}=input
-    const facts={type,date,time,location:location.trim(),people:people.trim(),description:description.trim(),observations:observations.trim(),actions:actions.trim(),evidence:evidence.trim(),photo}
+    const session=operationalSession(state,now.getTime(),true),actor=session.actor
+    if(!actor||!hasPermission(actor,'incidents.initial.create')||!input.location.trim()||!input.description.trim()||!validPhoto(input.photo)||(input.photo?.length??0)>6_700_000)return false
+    const facts={type:'',date:'',time:'',location:input.location.trim(),description:input.description.trim(),
+      people:'',observations:'',actions:'',evidence:'',photo:input.photo}
     const submittedAt=now.toISOString()
     const record:Incident={...facts,id:nextIncidentId(state.incidents),reporter:actor.name,personnel:'',status:'Open',reportStatus:'Draft',
       initialSubmission:{authorPersonId:actor.personId,reporterName:actor.name,submittedAt,facts,attribution:operationalAttribution(state,session,submittedAt)}}
     commit({...state,incidents:[record,...state.incidents]})
     return true
   }
+  function changeIncidentCase(change:CaseChange){
+    const state=read(),actor=sessionFor(state)
+    const incident=state.incidents.find(row=>row.id===change.incidentId)
+    if(!actor||!incident)return 'This incident is unavailable.'
+    const record=state.incidentCases[incident.id]??{entries:[]}
+    const save=(next:IncidentCase)=>{
+      commit({...state,incidentCases:{...state.incidentCases,[incident.id]:next}})
+      return null
+    }
+    const stamp=incidentStamp(actor)
+    if(change.kind==='supplement'){
+      if(actor.role!=='Security Guard'||incident.initialSubmission?.authorPersonId!==actor.personId)
+        return 'This incident is unavailable.'
+      const text=typeof change.text==='string'?change.text.trim():''
+      if(!text||!validPhoto(change.photo))return 'Enter supplementary information and check the photo.'
+      return save(appendCaseEntry(record,{...stamp,kind:'Guard supplement',text,photo:change.photo}))
+    }
+    if(change.kind==='save'||change.kind==='submit'||change.kind==='return'||change.kind==='finalize'){
+      const result=changeFormalReport(record,incident,change,actor,stamp)
+      if(typeof result==='string')return result
+      if(change.kind==='save'){
+        const next={...state,incidentCases:{...state.incidentCases,[incident.id]:{...record,report:result}}}
+        commit(addActivity(next,actor,'Formal report draft saved','',{at:stamp.at,target:{kind:'formal',id:incident.id}}))
+        return null
+      }
+      return save({...record,report:result})
+    }
+    if(!hasPermission(actor,'incidents.review'))return 'Only the Head can manage this case.'
+    if(change.kind==='note'){
+      const text=typeof change.text==='string'?change.text.trim():''
+      if(!text)return 'Enter a follow-up note.'
+      return save(appendCaseEntry(record,{...stamp,kind:'Follow-up',text,shared:change.shared===true}))
+    }
+    if(change.kind==='assign'){
+      if(record.report?.status==='Finalized')return 'The finalized report is locked.'
+      const account=change.accountId?resolveSession(state.auth.accounts,change.accountId,state.people):null
+      if(change.accountId&&(!account||account.role==='Security Head'||!hasPermission(account,'incidents.prepareFormalReport')))
+        return 'Choose an active account with formal-report preparation permission.'
+      if(record.preparer?.accountId===account?.accountId)return null
+      const preparer=account?{accountId:account.accountId,personId:account.personId,name:account.name}:undefined
+      return save({...appendCaseEntry(record,{...stamp,kind:'Preparer assigned',text:preparer?'Assigned to '+preparer.name:'Assignment removed'}),
+        preparer,report:record.report?{...record.report,revision:record.report.revision+1}:undefined})
+    }
+    if(change.kind==='refer'){
+      const office=typeof change.office==='string'?change.office.trim():''
+      const reason=typeof change.reason==='string'?change.reason.trim():''
+      const when=Date.parse(change.handoffAt)
+      if(!office||!reason||!Number.isFinite(when)||when>Date.parse(stamp.at))return 'Enter the office, reason, and a handoff time up to now.'
+      const final=record.report?.history.at(-1)
+      if(change.linkReport&&final?.kind!=='Finalized')return 'Finalize a report before linking it.'
+      return save(appendCaseEntry(record,{...stamp,kind:'Referral',office,reason,handoffAt:new Date(when).toISOString(),
+        reportEventId:change.linkReport?final?.id:undefined}))
+    }
+    return 'This incident action is unavailable.'
+  }
+  function mayPrintIncident(incidentId:string,revision:number){
+    const state=read(),report=state.incidentCases[incidentId]?.report
+    return hasPermission(sessionFor(state),'incidents.approveFormalReport')&&report?.status==='Finalized'&&report.revision===revision
+  }
   function changeItem(change:ItemChange){
     const state=read(),actor=sessionFor(state)
     if(!actor)return false
-    const items=changeItemRecords(state.items,change,actor,new Date().toISOString())
+    const at=new Date().toISOString()
+    const items=changeItemRecords(state.items,change,actor,at)
     if(items===state.items)return false
-    commit({...state,items})
+    const next={...state,items}
+    commit(change.kind==='match'||change.kind==='dismiss'?addActivity(next,actor,
+      change.kind==='match'?'Item match confirmed':'Item match dismissed','',{at,target:{kind:'items',id:change.id}}):next)
     return true
   }
   function confirmItemRelease(input:Parameters<typeof recordItemRelease>[1]){
@@ -290,12 +309,13 @@ export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState
       (form&&(!ordinaryItemDocumentId(form.id)||form.itemId!==id||itemDocumentTemplate(item)!==form.template||state.itemDocuments.some(saved=>saved.id===form.id))))return false
     const document=form&&{...form,fields:{...form.fields,...itemDocumentPrefill(item)},
       createdAt:new Date().toISOString(),preparedBy:{id:actor.accountId,name:actor.name}}
-    commit({...state,items:[item,...state.items],itemDocuments:document?[document,...state.itemDocuments]:state.itemDocuments})
+    commit(addActivity({...state,items:[item,...state.items],itemDocuments:document?[document,...state.itemDocuments]:state.itemDocuments},
+      actor,'Item report recorded','',{target:{kind:'items',id:item.id}}))
     return true
   }
   function editItemRecord(id:string,input:Omit<ItemIntake,'type'|'date'|'time'>){
     const state=read(),actor=sessionFor(state)
-    if(!hasPermission(actor,'lostFound.edit'))return false
+    if(!actor||!hasPermission(actor,'lostFound.edit'))return false
     const existing=state.items.find(item=>item.id===id)
     if(!existing||!canEditItem(state.items,existing)||(existing.type!=='Lost'&&existing.type!=='Found')||
       (input.photo!==existing.photo&&!validPhoto(input.photo)))return false
@@ -303,12 +323,13 @@ export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState
     if(!draft)return false
     const {name,category,location,description,reporter,reporterType,contact,brand,model,color,eventAt,photo}=draft
     const corrected={...existing,name,category,location,description,reporter,reporterType,contact,brand,model,color,eventAt,photo}
-    commit({...state,items:state.items.map(item=>item.id===id?corrected:item)})
+    commit(addActivity({...state,items:state.items.map(item=>item.id===id?corrected:item)},actor,'Item report updated','',
+      {target:{kind:'items',id}}))
     return true
   }
   function saveWeeklyDraft(draft:WeeklyDraftInput){
-    const state=read()
-    if(!hasPermission(sessionFor(state),'schedule.draft.write')||!draft.id||!validWeeklyPeriod(draft)||
+    const state=read(),actor=sessionFor(state)
+    if(!actor||!hasPermission(actor,'schedule.draft.write')||!draft.id||!validWeeklyPeriod(draft)||
       overlappingDrafts(state.weeklyDrafts,draft,draft.id).some(row=>row.start===draft.start&&row.end===draft.end))return false
     const previous=state.weeklyDrafts.find(row=>row.id===draft.id)
     if(previous&&(!weeklyEditable(previous)||draft.expectedRevision!==(previous.revision??0)))return false
@@ -316,43 +337,30 @@ export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState
     const saved=canonicalWeeklyDraft(draft,previous,state.people,new Date().toISOString())
     if(!saved)return false
     const weeklyDrafts=previous?state.weeklyDrafts.map(row=>row.id===saved.id?saved:row):[...state.weeklyDrafts,saved]
-    commit({...state,weeklyDrafts})
+    commit(addActivity({...state,weeklyDrafts},actor,'Weekly schedule draft saved','',{target:{kind:'schedule',id:saved.id},at:saved.updatedAt}))
     return true
   }
-  function transitionWeeklySchedule(change:WeeklyTransition){
-    if(!['submit','return','publish'].includes(change.kind))return 'This schedule action is unavailable.'
+  function finalizeWeeklySchedule(draft:WeeklyDraftInput){
     const state=read(),actor=sessionFor(state)
-    if(!actor||!hasPermission(actor,change.kind==='submit'?'schedule.submit':'schedule.approve'))return 'This account cannot take that action.'
-    const schedule=state.weeklyDrafts.find(row=>row.id===change.id)
-    if(!schedule||(schedule.revision??0)!==change.expectedRevision)return 'This schedule has changed. Reopen it and review the latest version.'
-    if(change.kind==='submit'?!weeklyEditable(schedule):weeklyStatus(schedule)!=='Pending Approval')return 'This action is unavailable for the current status.'
-    const latest=schedule.history?.at(-1)
-    const submitted=latest?.status==='Pending Approval'?latest.snapshot:undefined
-    if(change.kind==='publish'&&!submitted)return 'The submitted schedule is unavailable.'
-    const reviewed=change.kind==='publish'&&submitted?submitted:schedule
-    const at=new Date().toISOString(),revision=change.expectedRevision+1
-    const event={at,revision,actor:{accountId:actor.accountId,personId:actor.personId,name:actor.name}}
-    let entry:NonNullable<WeeklyDraft['history']>[number]
-    if(change.kind==='return'){
-      const reason=typeof change.reason==='string'?change.reason.trim():''
-      if(!reason)return 'Enter a reason for returning this schedule.'
-      entry={...event,status:'Returned for Revision',reason}
-    }else{
-      const issues=weeklyApprovalIssues(reviewed,schedule.id,state.weeklyDrafts,state.people)
-      if(issues.blocked)return 'Resolve the blocking issues before continuing.'
-      if(change.kind==='publish'&&issues.vacancies.length&&change.acknowledgeVacancies!==true)return 'Acknowledge the vacant duties before publishing.'
-      entry=change.kind==='submit'
-        ?{...event,status:'Pending Approval',snapshot:snapshotWeeklySchedule(schedule)}
-        :{...event,status:'Published',snapshot:structuredClone(submitted!),acknowledgedVacancies:issues.vacancies.map(duty=>duty.number)}
-    }
-    const changed={...schedule,updatedAt:at,revision,status:entry.status,history:[...(schedule.history??[]),entry]}
-    commit({...state,weeklyDrafts:state.weeklyDrafts.map(row=>row.id===changed.id?changed:row)})
+    if(!actor||!hasPermission(actor,'schedule.finalize'))return 'This account cannot finalize schedules.'
+    if(!draft.id||!validWeeklyPeriod(draft))return 'Enter a valid coverage period.'
+    const previous=state.weeklyDrafts.find(row=>row.id===draft.id)
+    if(previous?(!weeklyEditable(previous)||draft.expectedRevision!==(previous.revision??0)):draft.expectedRevision!==undefined)
+      return 'This schedule has changed. Reopen the latest version.'
+    const at=new Date().toISOString(),saved=canonicalWeeklyDraft(draft,previous,state.people,at)
+    if(!saved)return 'Review the duty rows and personnel selections.'
+    if(weeklyFinalizationIssues(saved,saved.id,state.weeklyDrafts,state.people).blocked)
+      return 'Resolve the blocking validation issues before finalizing.'
+    const changed:WeeklyDraft={...saved,status:'Finalized',finalization:{at,revision:saved.revision!,
+      actor:{accountId:actor.accountId,personId:actor.personId,name:actor.name},snapshot:snapshotWeeklySchedule(saved)}}
+    const weeklyDrafts=previous?state.weeklyDrafts.map(row=>row.id===changed.id?changed:row):[changed,...state.weeklyDrafts]
+    commit(addActivity({...state,weeklyDrafts},actor,'Weekly schedule finalized','',{target:{kind:'schedule',id:changed.id},at}))
     return null
   }
   function getEffectiveDuties(from:string,to:string,options:Parameters<typeof effectiveDutyWindows>[4]={}){
     const state=read(),actor=sessionFor(state)
     if(!actor||(!hasPermission(actor,'schedule.draft.read')&&!hasPermission(actor,'dashboard.ownDuties')))return []
-    const windows=effectiveDutyWindows(publishedDutySchedules(state.weeklyDrafts).schedules,state.reassignments,from,to,
+    const windows=effectiveDutyWindows(finalizedDutySchedules(state.weeklyDrafts).schedules,state.reassignments,from,to,
       actor.role==='Security Guard'?{...options,personId:actor.personId}:options)
     return structuredClone(actor.role==='Security Guard'?windows.map(row=>({...row,duty:{...row.duty,personnel:row.personnel}})):windows)
   }
@@ -360,7 +368,7 @@ export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState
     const state=read(),actor=sessionFor(state),now=new Date().getTime()
     if(!actor||!hasPermission(actor,change.kind==='request'?'reassignment.request':'reassignment.approve'))
       return 'This account cannot take that action.'
-    const inputs={schedules:publishedDutySchedules(state.weeklyDrafts).schedules,reassignmentRecords:state.reassignments,people:state.people}
+    const inputs={schedules:finalizedDutySchedules(state.weeklyDrafts).schedules,reassignmentRecords:state.reassignments,people:state.people}
     if(change.kind==='request'){
       const reason=typeof change.reason==='string'?change.reason.trim():''
       if(!reason)return 'Enter a reason for the temporary move.'
@@ -371,7 +379,8 @@ export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState
         return 'This request is already pending.'
       const row:Reassignment={...details,id:crypto.randomUUID(),startAt:change.startAt,endAt:change.endAt,reason,
         requestedAt:now,requestedBy:{accountId:actor.accountId,personId:actor.personId,name:actor.name},decisions:[]}
-      commit(addActivity({...state,reassignments:[row,...state.reassignments]},actor,'Temporary reassignment requested',row.personnel.name+' · '+row.id))
+      commit(addActivity({...state,reassignments:[row,...state.reassignments]},actor,'Temporary reassignment requested','',
+        {target:{kind:'reassignment',id:row.id},at:new Date(now).toISOString()}))
       return null
     }
     const row=state.reassignments.find(record=>record.id===change.id)
@@ -395,20 +404,21 @@ export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState
     }else return 'This reassignment action is unavailable.'
     const reassignments=state.reassignments.map(record=>record.id===row.id?{...record,decisions:[...row.decisions,decision]}:record)
     const label=change.kind==='approve'?'approved':change.kind==='reject'?'rejected':'cancelled'
-    commit(addActivity({...state,reassignments},actor,'Temporary reassignment '+label,row.personnel.name+' · '+row.id))
+    commit(addActivity({...state,reassignments},actor,'Temporary reassignment '+label,'',
+      {target:{kind:'reassignment',id:row.id},at:new Date(now).toISOString()}))
     return null
   }
   function lookupReturningVisitor(fullName:string){
     returningSelection=undefined
     const state=read(),{actor,duty,gate}=operationalSession(state,new Date().getTime())
     if(!actor||actor.role!=='Security Guard'||!hasPermission(actor,'visitors.identity.lookup')||!duty||!gate||!canUseGate(actor,gate))
-      return {message:'A published RFID entrance duty is required to look up a returning visitor.'}
+      return {message:'A finalized RFID entrance duty is required to look up a returning visitor.'}
     const matches=exactReturningProfiles(state.visitor.profiles,fullName)
     if(matches.length>1)return {message:'More than one record matches this name. Contact the Security Head to verify the visitor.'}
-    if(!matches.length)return {message:'No exact match. Check the visitor’s full name or contact the Security Head.'}
+    if(!matches.length)return {}
     const token=crypto.randomUUID(),profile=matches[0]
     returningSelection={sessionKey:state.auth.sessionKey,token,dutyId:duty.id,profileId:profile.id,fullName}
-    return {token,profile:{...profile}}
+    return {token,name:visitorName(profile)}
   }
   function clearReturningLookup(token?:string){
     if(token&&returningSelection?.token===token)returningSelection=undefined
@@ -425,6 +435,8 @@ export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState
       const matches=exactReturningProfiles(state.visitor.profiles,selection.fullName)
       if(matches.length===1&&matches[0].id===selection.profileId)returningProfileId=selection.profileId
     }
+    if(input.type==='checkIn'&&session.actor?.role==='Security Guard')
+      input={...input,input:{...input.input,gate:input.input.gate??session.gate}}
     const visitor=visitorReducer(state.visitor,{...input,requestId,at,context:{
       people:state.people,assignments:state.assignments,actor:session.actor,dutyId,returningProfileId,
       attribution:operationalAttribution(state,session,at),
@@ -441,17 +453,19 @@ export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState
       (...args:Args)=>isCurrentSession()?action(...args):fallback
     return {
       isCurrentSession,logout:protect(logout,undefined),manageAccount:protect(manageAccount,''),changePin:protect(changePin,''),
-      changePersonnel:protect(changePersonnel,undefined),changeCampusMap:protect(changeCampusMap,undefined),
+      changePersonnel:protect(changePersonnel,undefined),
       saveIncident:protect(saveIncident,false),submitInitialIncident:protect(submitInitialIncident,false),
+      changeIncidentCase:protect(changeIncidentCase,'Your session has ended.'),mayPrintIncident:protect(mayPrintIncident,false),
+      mayPrintSecuritySummary:protect(()=>hasPermission(sessionFor(read()),'reports.read'),false),
       changeItem:protect(changeItem,false),confirmItemRelease:protect(confirmItemRelease,false),
       saveItemDocument:protect(saveItemDocument,false),createItemRecord:protect(createItemRecord,false),editItemRecord:protect(editItemRecord,false),
-      saveWeeklyDraft:protect(saveWeeklyDraft,false),transitionWeeklySchedule:protect(transitionWeeklySchedule,'Your session has ended.'),
+      saveWeeklyDraft:protect(saveWeeklyDraft,false),finalizeWeeklySchedule:protect(finalizeWeeklySchedule,'Your session has ended.'),
       getEffectiveDuties:protect(getEffectiveDuties,[]),changeReassignment:protect(changeReassignment,'Your session has ended.'),
       lookupReturningVisitor:protect(lookupReturningVisitor,{message:'Your session has ended.'}),
       clearReturningLookup:protect(clearReturningLookup,undefined),
       checkInVisitor:protect(checkInVisitor,''),checkOutVisitor:protect(checkOutVisitor,''),
     }
   }
-  return {enterDemo,signIn,logout,manageAccount,changePersonnel,changeCampusMap,saveIncident,submitInitialIncident,changeItem,confirmItemRelease,
-    saveItemDocument,createItemRecord,editItemRecord,saveWeeklyDraft,transitionWeeklySchedule,checkInVisitor,checkOutVisitor,forSession}
+  return {enterDemo,signIn,logout,manageAccount,changePersonnel,saveIncident,submitInitialIncident,changeItem,confirmItemRelease,
+    saveItemDocument,createItemRecord,editItemRecord,saveWeeklyDraft,finalizeWeeklySchedule,checkInVisitor,checkOutVisitor,forSession}
 }

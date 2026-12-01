@@ -5,7 +5,8 @@ React, TypeScript, Vite, Tailwind CSS 4, React Router, Lucide React, and Rechart
 ## Run
 
 - `npm ci` (if dependencies are not installed)
-- `npm run dev`
+- `npm run dev` (demo with three accounts)
+- `npm run dev:standard` (standard sign-in)
 - `npm run build`
 - `npm run preview -- --host 127.0.0.1 --port 4173`
 
@@ -15,7 +16,7 @@ Git-ignored `.env.local` and restart Vite or rebuild. Use fictional data only
 because Vite exposes these values to the client. Missing or invalid values leave
 the standard app unprovisioned. Account and credential changes reset on refresh.
 
-Use `npm run dev -- --mode demo` to try the Security Head, Detachment Officer,
+Use `npm run dev` to try the Security Head, Detachment Officer,
 and Security Guard demo accounts without credentials. Use **Secure Logout** to
 try a different account. For a demo preview, run `npm run build -- --mode demo`
 before the preview command. The three linked profiles are fictional and start
@@ -37,16 +38,15 @@ The browser verification uses Windows Edge and Node's built-in WebSocket. Node 2
 - `/visitors`: access history, combined search/gate/date filters, and details.
 - `/lost-found`: table/grid, filters and sorting, local record/photo creation, match linking, ownership verification, and physical release.
 - `/personnel`: directory, search/status filtering, registration and profiles.
-- `/personnel/duty-schedule`: date/shift selection, weekly view, group assignment, templates, copying, validation, and sample publication.
-- `/personnel/campus-posts`: assignment groups and map marker interactions.
+- `/personnel/duty-schedule`: draft, validate, and finalize weekly rosters as Security Head or Detachment Officer. Finalized rosters are read-only and drive scheduled coverage. Print UNC-FM-SO-09 for physical signatures and paper approval. Temporary reassignment keeps its separate approval workflow.
 - `/personnel/activity-history`: local event history and details.
 - `/incidents`: situation/type/report filters, search, sorting, recording, viewing, and updating.
 - `/analytics`: visitor and Lost & Found timelines, ranked incident/assignment bars, date presets and custom ranges, source filtering, and expandable exact-value tables. Defaults to the populated September 2026 sample. A selected day uses hourly buckets; short ranges use daily buckets; longer custom ranges use weekly or monthly buckets. Calendar presets include the complete month/year. Counts use campus-local dates (Asia/Manila), independently of the browser timezone. Returned/matched figures describe current statuses of reports dated in the range, not historical status transitions.
 - `/reports`: report configuration, archive filtering/search, preview, metadata, regeneration, and export notices.
 
-All changes remain in memory across frontend navigation; a reload restores the fixtures. The demo date is October 19, 2026. Older fictional September records populate Analytics. Dashboard, operational tables, charts, and previews share the same data. A local schedule publication does not represent actual UNC approval or attendance. Generate/Export PDF and history export display prototype notices and produce no files.
+All changes remain in memory across frontend navigation; a reload restores the fixtures. The demo date is October 19, 2026. Older fictional September records populate Analytics. Dashboard, operational tables, charts, and previews share the same data. Finalization records planned duty coverage. UNC approval and attendance are separate. Supported forms and reports use browser printing and Save as PDF.
 
-Dashboard links use `from=dashboard` for a visible return link and validated `view` presets for matching source filters. Visitor, incident, and item filters are stored in the URL, so reloads and browser Back/Forward preserve them. `record=<id>` opens the existing detail dialog; `action=new` opens the incident or item creation form. These one-time requests are consumed without adding history entries. Missing records show a dismissible message. Duty-schedule links accept a validated date and start/end time. Security Head and Security Guard views use demo route and gate restrictions; these are not server-enforced authorization.
+Dashboard links use `from=dashboard` for a visible return link and validated `view` presets for matching source filters. Visitor, incident, and item filters are stored in the URL, so reloads and browser Back/Forward preserve them. `record=<id>` opens the existing detail dialog; `action=new` opens the incident or item creation form. These one-time requests are consumed without adding history entries. Missing records show a dismissible message. Duty-schedule links accept a date and optional Manila time to find relevant Finalized rosters. Older assignment links redirect to Duty Schedule. Security Head and Security Guard views use demo route and gate restrictions; these are not server-enforced authorization.
 
 ## Interface design
 

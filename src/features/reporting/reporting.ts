@@ -77,7 +77,8 @@ export function createReportBuckets(range:ReportRange,period:string):ReportBucke
 export function countReportBuckets(records:{date:string;time?:string}[],buckets:ReportBucket[]){
   const counts=buckets.map(()=>0)
   for(const record of records){
-    const index=buckets.findIndex(bucket=>record.date>=bucket.from&&record.date<=bucket.to&&(bucket.hour===undefined||(record.time!==undefined&&Number(record.time.slice(0,2))===bucket.hour)))
+    const index=buckets.findIndex(bucket=>record.date>=bucket.from&&record.date<=bucket.to&&
+      (bucket.hour===undefined||(/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(record.time??'')&&Number(record.time?.slice(0,2))===bucket.hour)))
     if(index>=0)counts[index]++
   }
   return counts

@@ -21,5 +21,5 @@ export function buildItemRecord(id:string,input:ItemIntake,today:string):Item|un
   const {type,category,date,time,reporterType,photo}=input
   return {id,type,category,date,time,reporterType,photo,name,description,location,reporter,contact:input.contact.trim(),
     ...(eventAt?{eventAt}:{}),brand:input.brand?.trim()||undefined,model:input.model?.trim()||undefined,color:input.color?.trim()||undefined,
-    status:input.type==='Found'?'In Custody':'Unresolved',history:['Sample record created at the Security Office.']}
+    status:input.type==='Found'?'In Custody':'Unresolved',history:['Item recorded at the Security Office.']}
 }

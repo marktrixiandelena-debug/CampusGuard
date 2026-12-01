@@ -13,8 +13,10 @@ export default function GuardAccounts(){
   const db=useDemo()
   const [stage,setStage]=useState<AccountStage>(null),[selectedId,setSelectedId]=useState(''),[search,setSearch]=useState(''),[request,setRequest]=useState('')
   const [createRole,setCreateRole]=useState<ProvisionedRole>('Security Guard')
+  const [dismissedRequest,setDismissedRequest]=useState('')
   const locked=useRef(false),handled=useRef(''),formRef=useRef<HTMLFormElement>(null)
   const result=db.authResult?.requestId===request?db.authResult:null
+  const successfulRequest=result?.ok?request:''
   const busy=!!request&&!result
   const errors=result?.errors||{}
   const selected=db.accounts.find(account=>account.id===selectedId)
@@ -33,16 +35,21 @@ export default function GuardAccounts(){
     handled.current=request;locked.current=false
     if(!result.ok)requestAnimationFrame(()=>formRef.current?.querySelector<HTMLElement>('[aria-invalid=true],.account-form-error')?.focus())
   },[request,result])
+  useEffect(()=>{
+    if(!successfulRequest)return
+    const timer=window.setTimeout(()=>setDismissedRequest(successfulRequest),2000)
+    return ()=>window.clearTimeout(timer)
+  },[successfulRequest])
   if(!hasPermission(db.currentUser,'accounts.manage'))return <Navigate to="/dashboard" replace/>
   function open(next:AccountStage,id=''){setSelectedId(id);setRequest('');locked.current=false;setStage(next);setCreateRole('Security Guard')}
   function commit(change:AccountChange){if(locked.current)return;locked.current=true;setRequest(db.manageAccount(change))}
   return <div className="guard-accounts"><Heading title="User Accounts" subtitle="Manage personnel sign-in and account permissions." action={<button className="primary" onClick={()=>open('create')}>+ Create Account</button>}/>
-    {result?.ok&&<p className="visitor-success" role="status">{result.message}</p>}
+    {result?.ok&&dismissedRequest!==request&&<p className="visitor-success" role="status">{result.message}</p>}
     <Panel title="User Accounts"><div className="filter-row"><SearchBox value={search} change={setSearch} placeholder="Search name, role or UNC ID..."/></div>
       {accounts.length?<ul className="account-list">{accounts.map(account=>{
         const person=db.people.find(row=>row.id===account.personId)
         return <li key={account.id}><div><h3>{accountName(account,db.people)}</h3><p>{account.role} &middot; UNC ID: {person?.uncId??'Not recorded'}</p>
-          {account.role==='Security Guard'&&<p>Gate access follows published RFID entrance duties.</p>}
+          {account.role==='Security Guard'&&<p>Gate access follows finalized RFID entrance duties.</p>}
           <p>Formal report preparation &middot; {account.role==='Security Head'?'Inherent':account.prepareFormalReport?'Granted':'No grant'}</p></div>
           <div className="account-row-actions"><Badge value={!account.enabled?'Disabled':person?.status!=='Active'?'Personnel inactive':'Active'}/>
             <select aria-label={`Actions for ${person?.uncId??accountName(account,db.people)}`} value="" onChange={event=>{

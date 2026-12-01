@@ -1,3 +1,5 @@
+import { dateLabel } from '../../data/data.ts'
+import { campusDateTime, recordedInstant } from '../visitors/visitor-data.ts'
 import type { Incident, InitialIncidentFacts } from '../../data/data.ts'
 import { isReportDate } from '../reporting/reporting.ts'
 import { hasPermission } from '../auth/auth-data.ts'
@@ -13,9 +15,23 @@ export function readIncidentFacts(data:FormData):InitialIncidentFacts{
     observations:value('observations'),actions:value('actions'),evidence:value('evidence')}
 }
 
-export function validIncidentFacts(fields:InitialIncidentFacts){
-  return !!fields.location.trim()&&!!fields.description.trim()&&incidentTypes.includes(fields.type)&&
-    isReportDate(fields.date)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(fields.time)
+export function validIncidentFacts(fields:InitialIncidentFacts,previousType?:string){
+  return !!fields.location.trim()&&!!fields.description.trim()&&(!fields.type||fields.type===previousType||incidentTypes.includes(fields.type))&&
+    ((!fields.date&&!fields.time)||(isReportDate(fields.date)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(fields.time)))
+}
+
+export const incidentTypeLabel=(type:string)=>type||'Uncategorized'
+export const incidentOccurrenceLabel=({date,time}:Pick<Incident,'date'|'time'>)=>
+  isReportDate(date)?dateLabel(date)+(time?' ? '+time:''):'Unknown'
+export function incidentReportingClock(incident:Incident){
+  if(isReportDate(incident.date))return {date:incident.date,time:incident.time}
+  const at=recordedInstant(incident.initialSubmission?.submittedAt)
+  return Number.isFinite(at)?campusDateTime(new Date(at)):{date:'',time:''}
+}
+
+export function incidentReportingKey(incident:Incident){
+  const {date,time}=incidentReportingClock(incident)
+  return date+'T'+time
 }
 
 export function ownIncidentReports(actor:SessionUser|null,incidents:readonly Incident[]){

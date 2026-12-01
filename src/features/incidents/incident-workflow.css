@@ -1,0 +1,18 @@
+.incident-worklist{list-style:none;margin:0;padding:0 16px}
+.incident-worklist li{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 0;border-top:1px solid var(--border)}
+.incident-worklist li>div{flex:1 1 180px;min-width:0}
+.incident-disclosure,.incident-timeline{margin-block:14px;overflow-wrap:anywhere}
+.incident-disclosure summary{cursor:pointer;font-weight:600;padding:8px 0}
+.incident-timeline>li{margin:10px 0}
+.incident-timeline p,.incident-report-sheet p,.incident-disclosure dd{white-space:pre-wrap;overflow-wrap:anywhere}
+.incident-report-sheet{padding:16px;border:1px solid var(--border);overflow-wrap:anywhere}
+.incident-report-sheet section{margin-block:14px}
+.incident-report-sheet h3{break-after:avoid-page}
+.incident-report-sheet p{orphans:2;widows:2}
+.incident-check{display:flex;align-items:center;gap:8px;margin-block:8px}
+.incident-print-root{display:none}
+@media print{
+  body:has(>.incident-print-root)>*:not(.incident-print-root){display:none!important}
+  .incident-print-root{display:block!important;margin:0;color:#000;background:#fff}
+  .incident-print-root .incident-report-sheet{border:0;padding:0}
+}

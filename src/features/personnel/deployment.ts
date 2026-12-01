@@ -1,7 +1,7 @@
 import { shiftReportDate } from '../reporting/reporting.ts'
 import type { Person } from '../../data/data.ts'
 import type { WeeklyDraft, WeeklyDraftDuty, WeeklyPeriod } from './weekly-draft.ts'
-import { validWeeklyPeriod, weeklyStatus } from './weekly-draft.ts'
+import { validWeeklyPeriod, validWeeklySnapshot, weeklyStatus } from './weekly-draft.ts'
 import { securityGates } from '../auth/auth-data.ts'
 import { weeklyDuties } from './weekly-duty-template.ts'
 
@@ -10,23 +10,23 @@ export type DutyPostLinks = Partial<Record<number,string[]>>
 
 export const validDeploymentTime = (time:string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(time)
 
-export type PublishedDutySchedule=WeeklyPeriod&{id:string;duties:readonly WeeklyDraftDuty[]}
-export type PublishedDuty={id:string;scheduleId:string;date:string;endDate:string;duty:WeeklyDraftDuty}
+export type FinalizedDutySchedule=WeeklyPeriod&{id:string;duties:readonly WeeklyDraftDuty[]}
+export type FinalizedDuty={id:string;scheduleId:string;date:string;endDate:string;duty:WeeklyDraftDuty}
 
-export function publishedDutySchedules(records:readonly WeeklyDraft[]){
-  const published=records.filter(row=>weeklyStatus(row)==='Published')
-  const schedules=published.flatMap(({id,history})=>{
-    const event=history?.at(-1)
-    if(event?.status!=='Published'||!event.snapshot||!validWeeklyPeriod(event.snapshot)||event.snapshot.duties?.length!==25)return []
-    const {start,end,duties}=event.snapshot
+export function finalizedDutySchedules(records:readonly WeeklyDraft[]){
+  const finalized=records.filter(row=>weeklyStatus(row)==='Finalized')
+  const schedules=finalized.flatMap(({id,finalization})=>{
+    const snapshot=validWeeklySnapshot(finalization?.snapshot)
+    if(!snapshot)return []
+    const {start,end,duties}=snapshot
     return [{id,start,end,duties}]
   })
-  return {schedules,unavailable:schedules.length!==published.length}
+  return {schedules,unavailable:schedules.length!==finalized.length}
 }
 
-export function effectivePublishedDuty(records:readonly WeeklyDraft[],personId:string,{date,time}:{date:string;time:string}){
-  const {schedules}=publishedDutySchedules(records)
-  const active=publishedDuties(ownPublishedDutySchedules(schedules,personId),date,date,time)
+export function effectiveFinalizedDuty(records:readonly WeeklyDraft[],personId:string,{date,time}:{date:string;time:string}){
+  const {schedules}=finalizedDutySchedules(records)
+  const active=finalizedDuties(ownFinalizedDutySchedules(schedules,personId),date,date,time)
   return active.length===1?active[0]:undefined
 }
 
@@ -37,16 +37,16 @@ export function rfidEntranceGate(duty:WeeklyDraftDuty){
   return securityGates[index]
 }
 
-export function ownPublishedDutySchedules(schedules:readonly PublishedDutySchedule[],personId:string){
+export function ownFinalizedDutySchedules(schedules:readonly FinalizedDutySchedule[],personId:string){
   return schedules.flatMap(({id,start,end,duties})=>{
     const own=duties.filter(duty=>duty.personnel?.id===personId)
     return own.length?[{id,start,end,duties:own}]:[]
   })
 }
 
-export function publishedDuties(schedules:readonly PublishedDutySchedule[],from:string,to:string,time='',limit=Infinity){
+export function finalizedDuties(schedules:readonly FinalizedDutySchedule[],from:string,to:string,time='',limit=Infinity){
   if(!validWeeklyPeriod({start:from,end:to})||(time&&(!validDeploymentTime(time)||from!==to)))return []
-  const results:PublishedDuty[]=[]
+  const results:FinalizedDuty[]=[]
   const previous=shiftReportDate(from,-1)
   for(const schedule of schedules){
     const first=schedule.start>previous?schedule.start:previous
@@ -69,17 +69,18 @@ export function publishedDuties(schedules:readonly PublishedDutySchedule[],from:
   return results.sort((a,b)=>a.date.localeCompare(b.date)||a.duty.start.localeCompare(b.duty.start)||a.duty.number-b.duty.number||a.id.localeCompare(b.id)).slice(0,limit)
 }
 
-export function publishedDutyCounts(rows:readonly (PublishedDuty&{personnel?:WeeklyDraftDuty['personnel']})[],people:readonly Pick<Person,'id'|'status'>[],historical=false){
+export function finalizedDutyCounts(rows:readonly (FinalizedDuty&{personnel?:WeeklyDraftDuty['personnel']})[],people:readonly Pick<Person,'id'|'status'>[],historical=false){
   const active=new Set(people.filter(person=>person.status==='Active').map(person=>person.id))
-  const assignedIds=rows.flatMap(row=>{
+  const unique=[...new Map(rows.map(row=>[row.id,row])).values()]
+  const assignedIds=unique.flatMap(row=>{
     const assignee='personnel' in row?row.personnel:row.duty.personnel
     return assignee?[assignee.id]:[]
   })
   const staff=historical?assignedIds:assignedIds.filter(id=>active.has(id))
-  return {staff:new Set(staff).size,assigned:assignedIds.length,vacant:rows.length-assignedIds.length,unavailable:assignedIds.length-staff.length}
+  return {staff:new Set(staff).size,assigned:assignedIds.length,vacant:unique.length-assignedIds.length,unavailable:assignedIds.length-staff.length}
 }
 
-export function publishedCoverage(schedules:readonly PublishedDutySchedule[],date:string,time:string,people:readonly Pick<Person,'id'|'status'>[]){
-  return {today:publishedDutyCounts(publishedDuties(schedules,date,date),people),
-    now:publishedDutyCounts(publishedDuties(schedules,date,date,time),people)}
+export function finalizedCoverage(schedules:readonly FinalizedDutySchedule[],date:string,time:string,people:readonly Pick<Person,'id'|'status'>[]){
+  return {today:finalizedDutyCounts(finalizedDuties(schedules,date,date),people),
+    now:finalizedDutyCounts(finalizedDuties(schedules,date,date,time),people)}
 }

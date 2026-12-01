@@ -1,0 +1,6 @@
+.operational-report-print-root{display:none}
+@media print{
+  body:has(>.operational-report-print-root)>*:not(.operational-report-print-root){display:none!important}
+  .operational-report-print-root{display:block!important;color:#000;background:#fff}
+  .operational-report-print-root .report-preview-section{break-inside:avoid}
+}

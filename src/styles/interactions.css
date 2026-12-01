@@ -70,3 +70,5 @@ dialog[data-closing]::backdrop{animation:backdrop-exit var(--motion-exit) ease-i
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{transition-duration:0s!important;animation-duration:0s!important;scroll-behavior:auto!important}
 }
+
+dialog.instant-dialog[open],dialog.instant-dialog[open]::backdrop{animation:none}

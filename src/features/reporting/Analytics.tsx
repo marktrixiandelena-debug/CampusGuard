@@ -1,8 +1,9 @@
-import { itemMatchState } from '../lost-found/item-matching'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Bar, BarChart, CartesianGrid, LabelList, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useDemo } from '../../app/store'
+import { useCampusDate } from '../../shared/hooks/useCampusDate'
+import { operationalPeriod } from './operational-summary'
 import { analyticsPeriods, countReportBuckets, createReportBuckets, formatReportDate, reportInterval, resolveAnalyticsRange, sources } from './reporting'
 import { Field, Heading, Panel, Segments, Select, Stats, Tabs } from '../../shared/ui/ui'
 import { canAccessPath } from '../auth/auth-data'
@@ -65,37 +66,40 @@ function RankingChart({data,color,title,unit}:{data:Ranking[];color:string;title
   </ResponsiveContainer></div><p className="analytics-axis-caption">Number of {unit.toLowerCase()} · labels show count and share</p></>
 }
 function RankingTable({title,data,unit}:{title:string;data:Ranking[];unit:string}){
-  return <div className="analytics-table-scroll" role="region" aria-label={title} tabIndex={0}><table><caption>{title}</caption><thead><tr><th scope="col">{title.includes('Incidents')?'Category':'Location'}</th><th scope="col">{unit}</th><th scope="col">Share of total</th></tr></thead><tbody>{data.length?data.map(row=><tr key={row.name}><th scope="row">{row.name}</th><td>{number.format(row.value)}</td><td>{row.share}</td></tr>):<tr><td colSpan={3}>No scheduled assignments in this period.</td></tr>}</tbody><tfoot><tr><th scope="row">Total</th><td>{number.format(data.reduce((sum,row)=>sum+row.value,0))}</td><td>{data.some(row=>row.value)?'100%':'0%'}</td></tr></tfoot></table></div>
+  return <div className="analytics-table-scroll" role="region" aria-label={title} tabIndex={0}><table><caption>{title}</caption><thead><tr><th scope="col">{title.includes('Incidents')?'Category':'Duty group'}</th><th scope="col">{unit}</th><th scope="col">Share of total</th></tr></thead><tbody>{data.length?data.map(row=><tr key={row.name}><th scope="row">{row.name}</th><td>{number.format(row.value)}</td><td>{row.share}</td></tr>):<tr><td colSpan={3}>No assigned duty windows in this period.</td></tr>}</tbody><tfoot><tr><th scope="row">Total</th><td>{number.format(data.reduce((sum,row)=>sum+row.value,0))}</td><td>{data.some(row=>row.value)?'100%':'0%'}</td></tr></tfoot></table></div>
 }
 
 export default function Analytics(){
   const db=useDemo(),navigate=useNavigate()
-  const [period,setPeriod]=useState('Calendar Month'),[source,setSource]=useState('All Modules'),[from,setFrom]=useState('2026-09-01'),[to,setTo]=useState('2026-09-30')
+  const today=useCampusDate()
+  const [period,setPeriod]=useState('Calendar Month'),[source,setSource]=useState('All Modules'),[from,setFrom]=useState(today),[to,setTo]=useState(today)
   const [showData,setShowData]=useState(false)
   const range=resolveAnalyticsRange(period,to,from)
-  const match=(date:string)=>!!range&&date>=range.from&&date<=range.to
   const visible=(name:string)=>source==='All Modules'||source===name
-  const visits=db.visits.filter(v=>match(v.date)&&v.outcome==='Entered'),incidents=db.incidents.filter(i=>match(i.date)),items=db.items.filter(i=>match(i.date)),assignments=db.assignments.filter(a=>match(a.date))
+  const {visits,incidents,items,coverage,returnedItems,possibleMatches}=operationalPeriod(db,range,
+    range&&visible('Security Personnel')?db.getEffectiveDuties(range.from,range.to):[])
   const buckets=range?createReportBuckets(range,period):[]
   const visitorCounts=countReportBuckets(visits,buckets),lostCounts=countReportBuckets(items.filter(i=>i.type==='Lost'),buckets),foundCounts=countReportBuckets(items.filter(i=>i.type==='Found'),buckets)
   const timeline:TimelinePoint[]=buckets.map((bucket,i)=>({label:bucket.label,detail:bucket.detail,visitors:visitorCounts[i],lost:lostCounts[i],found:foundCounts[i]}))
   const interval=range?reportInterval(range,period):'day'
   const categoryForType:Record<string,string>={'Unauthorized Access':'Access-related','Suspected Theft':'Property-related','Parking-Related':'Property-related',Bullying:'Conduct-related','Protection-Related':'Conduct-related'}
-  const categories=rank(['Access-related','Property-related','Conduct-related','Other'].map(name=>({name,value:incidents.filter(i=>(categoryForType[i.type]||'Other')===name).length})))
-  const locations=rank([...new Set(assignments.map(a=>a.location))].map(name=>({name,value:assignments.filter(a=>a.location===name).length})))
+  const categories=rank(['Access-related','Property-related','Conduct-related','Other','Uncategorized'].map(name=>({name,value:incidents.filter(i=>(i.type?categoryForType[i.type]||'Other':'Uncategorized')===name).length})).filter(row=>row.name!=='Uncategorized'||row.value>0))
+  const dutyGroups=rank(coverage.byGroup.filter(group=>group.value>0))
   const lost=items.filter(i=>i.type==='Lost').length,found=items.filter(i=>i.type==='Found').length
+  const totals=[visible('Gate & Access')?visits.length:0,visible('Lost & Found')?lost:0,visible('Lost & Found')?found:0]
+  const withoutTime=totals.map((total,i)=>total-[visitorCounts,lostCounts,foundCounts][i].reduce((sum,count)=>sum+count,0))
   const peak=Math.max(0,...visitorCounts),peakIndex=visitorCounts.indexOf(peak),peakTies=visitorCounts.filter(count=>count===peak).length
   const summaryRows=[
     {module:'Gate & Access',label:'Visitor Entries',value:number.format(visits.length),note:'Admitted visits; excludes denied entries',color:colors.visitors},
-    {module:'Security Incidents',label:'Incidents Recorded',value:number.format(incidents.length),note:'One count per incident record',color:colors.incidents},
+    {module:'Security Incidents',label:'Incidents Recorded',value:number.format(incidents.length),note:'Occurrence date, or submission date when unknown',color:colors.incidents},
     {module:'Lost & Found',label:'Lost & Found Reports',value:number.format(items.length),note:'Lost and found reports dated in this period',color:colors.items},
-    {module:'Security Personnel',label:'Scheduled Assignments',value:number.format(assignments.length),note:'Legacy assignment records · Attendance unverified',color:colors.assignments},
+    {module:'Security Personnel',label:'Assigned Duty Windows',value:number.format(coverage.assigned),note:'Effective Finalized coverage · Attendance unverified',color:colors.assignments},
   ].filter(row=>visible(row.module))
-  const reset=()=>{setPeriod('Calendar Month');setSource('All Modules');setFrom('2026-09-01');setTo('2026-09-30')}
+  const reset=()=>{setPeriod('Calendar Month');setSource('All Modules');setFrom(today);setTo(today)}
   const changePeriod=(value:string)=>{if(value==='Custom'&&range){setFrom(range.from);setTo(range.to)}setPeriod(value)}
 
   return <div className={`analytics-page${source!=='All Modules'?' analytics-single-module':''}`}>
-    <Heading title="Security Analytics" subtitle="Understand recorded activity across campus security operations" action={<span className="data-badge">ILLUSTRATIVE DATA</span>}/>
+    <Heading title="Security Analytics" subtitle="Understand recorded activity across campus security operations"/>
     <Tabs rows={overviewTabs.filter(tab=>canAccessPath(db.currentUser,tab.to))}/>
     <section className="panel analytics-filters" aria-label="Analytics filters">
       <div className="analytics-presets"><span className="analytics-field-label">Reporting period</span><Segments label="Analytics reporting period" options={analyticsPeriods} value={period} change={changePeriod}/></div>
@@ -104,7 +108,8 @@ export default function Analytics(){
         <Field label={period==='Custom'?'To':period==='Calendar Month'?'Date in month':period==='Calendar Year'?'Date in year':period==='Selected Day'?'Selected date':'Period ending'}><input aria-label="Analytics end date" type="date" value={to} min={period==='Custom'?from:undefined} required onChange={e=>setTo(e.target.value)}/></Field>
         <Field label="Source module"><Select label="Analytics source module" value={source} change={setSource} options={sources}/></Field>
         <button className="outline" onClick={reset}>Reset Filters</button>
-        <button className="primary analytics-reports-link" onClick={()=>navigate('/reports')}>Go to Reports →</button>
+        <button className="primary analytics-reports-link" disabled={!range}
+          onClick={()=>{if(range)navigate('/reports?'+new URLSearchParams({...range,source}))}}>Go to Reports →</button>
       </div>
       {range?<div className="analytics-active-range" aria-live="polite"><strong>{range.from===range.to?formatReportDate(range.from):`${formatReportDate(range.from)} – ${formatReportDate(range.to)}`}</strong><span>{source} · {interval==='hour'?'Hourly':interval==='day'?'Daily':interval==='week'?'Weekly':'Monthly'} trends · Asia/Manila</span></div>:<p className="analytics-range-error" role="alert">Choose valid dates. The start date must be on or before the end date.</p>}
     </section>
@@ -128,14 +133,15 @@ export default function Analytics(){
           <div className="analytics-card-metric analytics-paired-metric"><span><strong style={{color:colors.lost}}>{number.format(lost)}</strong> lost reports</span><span><strong style={{color:colors.found}}>{number.format(found)}</strong> found reports</span></div>
           <p className="panel-subtitle">How many lost and found reports were recorded?</p>
           {items.length?<Timeline data={timeline} series={itemSeries} title="Lost and found reports over time" interval={interval}/>:<NoRecords name="lost or found reports"/>}
-          <div className="analytics-statuses"><span><strong>{number.format(items.filter(i=>i.status==='Returned').length)}</strong> Currently marked returned</span><span><strong>{number.format(items.filter(i=>itemMatchState(items,i)==='Possible Match').length)}</strong> With possible matches</span></div>
+          <div className="analytics-statuses"><span><strong>{number.format(returnedItems)}</strong> Currently marked returned</span><span><strong>{number.format(possibleMatches)}</strong> With possible matches</span></div>
           <p className="analytics-takeaway">Current statuses belong to reports dated in this range; they do not indicate when an item was returned or matched.</p>
         </Panel>}
-        {visible('Security Personnel')&&<Panel title="Scheduled Assignments by Location" className="analytics-card">
-          <div className="analytics-card-metric"><strong style={{color:colors.assignments}}>{number.format(assignments.length)}</strong><span>scheduled assignments</span></div>
-          <p className="panel-subtitle">Legacy assignment records by location.</p>
-          {assignments.length?<RankingChart data={locations} title="Scheduled assignments by location" color={colors.assignments} unit="Assignments"/>:<NoRecords name="scheduled assignments"/>}
-          <p className="analytics-takeaway">{leading(locations,'assignments')} Scheduled activity does not establish attendance or required-post coverage.</p>
+        {visible('Security Personnel')&&<Panel title="Coverage by Finalized Duty Group" className="analytics-card">
+          <div className="analytics-card-metric"><strong style={{color:colors.assignments}}>{number.format(coverage.assigned)}</strong><span>assigned duty windows</span></div>
+          <p className="panel-subtitle">{coverage.slots} Finalized duty slots · {coverage.vacant} vacant windows · {coverage.personnel} distinct assigned personnel</p>
+          {coverage.assigned?<RankingChart data={dutyGroups} title="Assigned windows by duty group" color={colors.assignments} unit="Duty windows"/>:<NoRecords name="assigned duty windows"/>}
+          <p className="analytics-takeaway">Attendance is unverified.</p>
+          {db.finalizedUnavailable&&<p className="callout amber">A finalized snapshot is unavailable. Its duties are excluded.</p>}
         </Panel>}
       </div>
       <details className="panel analytics-data" open={showData} onToggle={e=>setShowData(e.currentTarget.open)}>
@@ -145,11 +151,13 @@ export default function Analytics(){
           {(visible('Gate & Access')||visible('Lost & Found'))&&<div className="analytics-table-scroll" role="region" aria-label="Activity over time data" tabIndex={0}><table>
             <caption>Activity over time · {formatReportDate(range.from)} – {formatReportDate(range.to)}</caption>
             <thead><tr><th scope="col">{interval==='hour'?'Date and hour':'Date / interval'}</th>{visible('Gate & Access')&&<th scope="col">Visitor entries</th>}{visible('Lost & Found')&&<><th scope="col">Lost reports</th><th scope="col">Found reports</th></>}</tr></thead>
-            <tbody>{timeline.map((row,i)=><tr key={buckets[i].key}><th scope="row">{row.detail}</th>{visible('Gate & Access')&&<td>{number.format(row.visitors)}</td>}{visible('Lost & Found')&&<><td>{number.format(row.lost)}</td><td>{number.format(row.found)}</td></>}</tr>)}</tbody>
+            <tbody>{timeline.map((row,i)=><tr key={buckets[i].key}><th scope="row">{row.detail}</th>{visible('Gate & Access')&&<td>{number.format(row.visitors)}</td>}{visible('Lost & Found')&&<><td>{number.format(row.lost)}</td><td>{number.format(row.found)}</td></>}</tr>)}
+              {withoutTime.some(count=>count>0)&&<tr><th scope="row">Time not recorded</th>{visible('Gate & Access')&&<td>{number.format(withoutTime[0])}</td>}{visible('Lost & Found')&&<><td>{number.format(withoutTime[1])}</td><td>{number.format(withoutTime[2])}</td></>}</tr>}
+            </tbody>
             <tfoot><tr><th scope="row">Total</th>{visible('Gate & Access')&&<td>{number.format(visits.length)}</td>}{visible('Lost & Found')&&<><td>{number.format(lost)}</td><td>{number.format(found)}</td></>}</tr></tfoot>
           </table></div>}
           {visible('Security Incidents')&&<RankingTable title="Incidents by category" data={categories} unit="Incidents"/>}
-          {visible('Security Personnel')&&<RankingTable title="Scheduled assignments by location" data={locations} unit="Assignments"/>}
+          {visible('Security Personnel')&&<RankingTable title="Assigned windows by duty group" data={dutyGroups} unit="Duty windows"/>}
         </div>}
       </details>
     </>}

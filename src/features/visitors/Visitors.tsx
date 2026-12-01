@@ -2,12 +2,12 @@ import { canUseGate, hasPermission, mayViewVisit } from '../auth/auth-data'
 import { ResponsiveRecords } from '../../shared/ui/ResponsiveRecords'
 import { SortHeading, RecordPagination, RecordEmpty } from '../../shared/ui/RecordTableTools'
 import { useRecordPage, compareLogbookRecords } from '../../shared/hooks/useRecordPage'
-import { useSearchParams } from 'react-router'
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useSummaryHref } from '../../shared/hooks/useSummaryHref'
 import { useEffect, useRef, useState } from 'react'
 import VisitorRegistration from './VisitorRegistration'
 import { useCampusDate } from '../../shared/hooks/useCampusDate'
-import { canCheckOut, campusDateTime, checkoutReferral, visitorGatePosts, visitorGates, visitorPeriodMatches, visitorSummary, visitorEntryTimestamp, visitorCustodyLabel } from './visitor-data'
+import { canCheckOut, campusDateTime, checkoutReferral, recordedInstant, visitorGatePosts, visitorGates, visitorPeriodMatches, visitorSummary, visitorEntryTimestamp, visitorCustodyLabel } from './visitor-data'
 import type { MonitoredVisit } from './visitor-data'
 import { useDemo } from '../../app/store'
 import type { OperationalAttribution, Visit } from '../../data/data'
@@ -63,7 +63,7 @@ export default function Visitors(){
     if((gate!=='All'&&!v.gate.startsWith(gate))||!visitorPeriodMatches(v.date,period,campusToday)||(status!=='All'&&v.status!==status)||(outcome!=='All'&&v.outcome!==outcome))return false
     const location=`${v.id} ${v.gate} ${v.exitGate||''}`
     if('name' in v){
-      if(vehicle!=='Any vehicle'&&(vehicle==='With vehicle'?v.vehicle==='No':v.vehicle!=='No'))return false
+      if(vehicle!=='Any vehicle'&&(vehicle==='With vehicle'?(!v.vehicle||v.vehicle==='No'):v.vehicle!=='No'))return false
       return `${v.name} ${v.id} ${v.identification} ${v.purpose} ${v.vehicle} ${v.pass} ${v.gate} ${v.exitGate||''}`.toLowerCase().includes(search.trim().toLowerCase())
     }
     return `${location} ${v.date} ${v.time} ${v.status} ${v.outcome}`.toLowerCase().includes(search.trim().toLowerCase())
@@ -78,17 +78,17 @@ export default function Visitors(){
     ...(outcome!=='All'?[{key:'outcome',label:`Outcome: ${outcome}`,remove:()=>setOutcome('All')}]:[]),
     ...(vehicle!=='Any vehicle'?[{key:'vehicle',label:vehicle,remove:()=>setVehicle('Any vehicle')}]:[]),
   ]
-  const emptyVisitorState=!activeFilters.length&&period==='Today'&&visits.length?<div className="empty record-empty"><strong>No visitor records for today.</strong><p>New check-ins appear here. Choose all dates to review the sample history.</p><button className="outline" onClick={()=>setPeriod('All')}>Show all dates</button></div>:<RecordEmpty total={visits.length} active={activeFilters.length>0} noun="visitor records" clear={clearFilters}/>
+  const emptyVisitorState=!activeFilters.length&&period==='Today'&&visits.length?<div className="empty record-empty"><strong>No visitor records for today.</strong><p>New check-ins appear here. Choose all dates to review earlier records.</p><button className="outline" onClick={()=>setPeriod('All')}>Show all dates</button></div>:<RecordEmpty total={visits.length} active={activeFilters.length>0} noun="visitor records" clear={clearFilters}/>
   const checkout=(visit:MonitoredVisit)=>{setSelectedId(visit.id);setStage('checkout')}
   const guardName=db.visitorPersonnelName
   const actorName=(accountId?:string,personId?:string)=>accountId?db.visitorActorName(accountId):guardName(personId)
   const scheduledDuty=(attribution?:OperationalAttribution)=>attribution?.duty&&<>
-    <p>Published duty: {attribution.duty.description} &middot; {attribution.duty.start}–{attribution.duty.end}
+    <p>Finalized duty: {attribution.duty.description} &middot; {attribution.duty.start}–{attribution.duty.end}
       {attribution.duty.date!==attribution.duty.endDate?' (ends next day)':''}</p>
     <p>Schedule reference: {attribution.duty.scheduleId}</p>
     {attribution.duty.reassignmentId&&<p>Temporary reassignment: {attribution.duty.reassignmentId}</p>}
   </>
-  const transactionTime=(at?:string)=>{if(!at)return 'Not Recorded';const value=campusDateTime(new Date(at));return dateLabel(value.date)+' '+value.seconds+' (Asia/Manila)'}
+  const transactionTime=(at?:string)=>{const timestamp=recordedInstant(at);if(!Number.isFinite(timestamp))return 'Not Recorded';const value=campusDateTime(new Date(timestamp));return dateLabel(value.date)+' '+value.seconds+' (Asia/Manila)'}
   const entryInfo=(visit:MonitoredVisit)=><><span className="visitor-date-line"><span>{dateLabel(visit.date)}</span><span className="visitor-clock">{visit.entryAt?campusDateTime(new Date(visit.entryAt)).seconds:visit.time}</span></span><small className="muted block">{visit.gate}</small></>
   const exitInfo=(visit:MonitoredVisit)=>{
     if(visit.outcome==='Denied')return <span className="muted">Not applicable</span>
@@ -106,7 +106,7 @@ export default function Visitors(){
   const actions=(visit:MonitoredVisit|Visit,mobile=false)=><><button className={mobile?'outline':'text-button'} onClick={()=>setSelected(visit)} aria-label={`View details for ${visitLabel(visit)}`}>{mobile?'View details':'View'}</button>{mayCheckOut(visit)&&<button className={mobile?'outline':'text-button'} onClick={()=>checkout(visit)} aria-label={`Check out ${visitLabel(visit)}`}>Check Out</button>}</>
   const headers=monitoring?['Visit reference','Entry','Exit','Status','Actions']:['Visitor','ID Type','Purpose','Entry','Exit','Status','ID Custody','Actions']
   return <><DashboardContext {...entry}/><Heading title="Gate & Visitor Management" subtitle={monitoring?'Monitor entry and exit records across both gates.':'Register visitors and manage campus entry and exit records.'} action={<div className="page-heading-actions visitor-heading-actions">{canRegister&&<button className="primary" onClick={()=>{setMessage('');setStage('register')}}>+ Register Visitor</button>}<span className="page-heading-caption">{monitoring?'Read-only · Both gates':db.currentUser?.role==='Security Head'?'Access: All gates':'Authorized gates: '+(gates.join(', ')||'None')}</span></div>}/>{message&&<p className="visitor-success" role="status">{message}</p>}<Stats title="Visitor overview" metadata={<>{dateLabel(campusToday)} &middot; Asia/Manila</>} context="Inside includes recorded visits from all dates." rows={[
-{label:'Currently Inside',value:counts.inside,note:'Recorded entry/exit status; exits may be missing',href:summaryHref('/visitors',{period:'All',status:'Inside'})},
+{label:'Currently Inside',value:counts.inside,note:'Recorded entry/exit status; exits may be missing',href:summaryHref('/visitors',{period:'All',status:'Inside',outcome:'Entered'})},
 {label:'Entries Today',value:counts.entries,note:'Admitted visits on the campus date',href:summaryHref('/visitors',{period:'Today',outcome:'Entered'})},
 ...(!monitoring?[{label:'Vehicle Entries Today',value:counts.vehicles,note:'Admitted visits with vehicles',href:summaryHref('/visitors',{period:'Today',outcome:'Entered',vehicle:'With vehicle'})}]:[]),
 {label:'Denied Today',value:counts.denied,note:'Entry denied on the campus date',emphasis:'attention',href:summaryHref('/visitors',{period:'Today',outcome:'Denied'})}]}/><Panel title="Access History" className="record-filters record-results-panel" action={<FilterResults count={rows.length} total={visits.length} unit="records" active={activeFilters.length>0} clear={clearFilters}/>}>
@@ -131,7 +131,7 @@ export default function Visitors(){
         <td><div className="visitor-status">{visitStatus(v)}</div></td>{'name' in v&&<td><span className={'visitor-custody'+(visitorCustodyLabel(v)==='Return Pending'?' visitor-custody-pending':visitorCustodyLabel(v)==='Not Recorded'?' muted':'')}>{visitorCustodyLabel(v)}</span></td>}
         <td><div className="visitor-record-actions">{actions(v)}</div></td>
       </tr>):<tr><td colSpan={headers.length}>{emptyVisitorState}</td></tr>}</tbody></table></div>
-    </ResponsiveRecords><RecordPagination {...pagination} total={rows.length} change={setFilter}/></Panel>{canRegister&&stage==='register'&&<VisitorRegistration initialGate={gates.length===1?gates[0]:gate==='Gate 1'?visitorGates[0]:gate==='Gate 2'?visitorGates[1]:''} close={()=>setStage(null)} complete={text=>{setMessage(text);setStage(null)}}/>}{selected&&stage&&stage!=='register'&&<Modal title={stage==='checkout'?'Visitor Check-Out':stage==='personnel'?'Assigned Personnel':'Access Details'} subtitle="Visitor Information and Access History" className={stage==='details'?'visitor-details':'visitor-transaction'} close={()=>setSelected(null)}>{dismiss=><>
+    </ResponsiveRecords><RecordPagination {...pagination} total={rows.length} change={setFilter}/></Panel>{canRegister&&stage==='register'&&<VisitorRegistration initialGate={gates.length===1?gates[0]:gate==='Gate 1'?visitorGates[0]:gate==='Gate 2'?visitorGates[1]:''} close={()=>setStage(null)} complete={()=>setStage(null)}/>}{selected&&stage&&stage!=='register'&&<Modal title={stage==='checkout'?'Visitor Check-Out':stage==='personnel'?'Assigned Personnel':'Access Details'} subtitle="Visitor Information and Access History" className={stage==='details'?'visitor-details':'visitor-transaction'} close={()=>setSelected(null)}>{dismiss=><>
   {stage==='details'&&<>
     <div className="detail-heading"><div><h3>{selected.name}</h3><p className="muted">Identification Presented: {selected.identification}</p></div><Badge value={selected.status}/></div>
     <h3>Visit Information</h3><dl className="details-grid">{[['Record ID',selected.id],['Profile ID',selected.profileId||'Not Recorded'],['Date',dateLabel(selected.date)],['Time',selected.time],['Gate',selected.gate],['Vehicle',selected.vehicle],['Purpose',selected.purpose],['Sticker / Pass',selected.pass]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
@@ -162,8 +162,39 @@ export default function Visitors(){
   </>}</Modal>}</>
 }
 
+export function GuardVisitors(){
+  const db=useDemo()
+  const navigate=useNavigate()
+  const {state}=useLocation()
+  const [params]=useSearchParams()
+  const [search,setSearch]=useState('')
+  const [selectedId,setSelectedId]=useState('')
+  const gate=db.currentUser?.gates[0]??''
+  const inside=db.visits.filter(canCheckOut)
+  const selected=inside.find(visit=>visit.id===selectedId)
+  const rows=inside.filter(visit=>visit.name.toLowerCase().includes(search.trim().toLowerCase()))
+  if(params.get('action')==='new'){
+    if(!canUseGate(db.currentUser,gate))return <Navigate to="/dashboard" replace/>
+    const home=()=>state?.guardFrom?navigate(-1):navigate('/dashboard',{replace:true})
+    return <VisitorRegistration inline initialGate={gate} close={home} complete={home}/>
+  }
+  if(!canUseGate(db.currentUser,gate,'visitors.checkOut'))return <Navigate to="/dashboard" replace/>
+  return <>
+    <p className="muted">{gate} · {inside.length} {inside.length===1?'visitor':'visitors'}</p>
+    <search aria-label="Visitors inside"><Field label="Search by visitor name"><input type="search" name="visitorName" placeholder="Search name…" value={search} onChange={event=>setSearch(event.target.value)}/></Field></search>
+    {rows.length?<ul className="guard-records">{rows.map(visit=><li key={visit.id} data-record-id={visit.id}>
+      <h2>{visit.name}</h2><p>Entered {visit.time}{visitorCustodyLabel(visit)==='Held'?' · ID Held':''}</p>
+      <button className="outline guard-full" aria-label={`Check out ${visit.name}`} onClick={()=>setSelectedId(visit.id)}>Check Out</button>
+    </li>)}</ul>:<p>{inside.length?'No matching visitors.':'No visitors inside.'}</p>}
+    {selected&&<Modal title="Visitor Check-Out" close={()=>setSelectedId('')}>{dismiss=>
+      <VisitorCheckout visit={selected} close={dismiss} complete={()=>setSelectedId('')}/>
+    }</Modal>}
+  </>
+}
+
 function VisitorCheckout({visit,close,complete}:{visit:Visit;close:()=>void;complete:(message:string)=>void}){
   const db=useDemo()
+  const guard=db.currentUser?.role==='Security Guard'
   const gates=db.currentUser?.gates||[]
   const [gate,setGate]=useState(()=>gates.length===1?gates[0]:''),[departed,setDeparted]=useState(false),[idReturned,setIdReturned]=useState(false),[pending,setPending]=useState('')
   const form=useRef<HTMLFormElement>(null),submitting=useRef(false),handled=useRef('')
@@ -176,11 +207,10 @@ function VisitorCheckout({visit,close,complete}:{visit:Visit;close:()=>void;comp
     requestAnimationFrame(()=>form.current?.querySelector<HTMLElement>('[aria-invalid=true],.visitor-form-error')?.focus())
   },[pending,result,complete])
   return <form ref={form} noValidate onSubmit={event=>{event.preventDefault();if(submitting.current)return;submitting.current=true;setPending(db.checkOutVisitor({visitId:visit.id,gate,departed,idReturned}))}}><div className="visitor-form-body">
-    <h3>{visit.name}</h3><dl className="details-grid">{[['Visit ID',visit.id],['Entry date and time',dateLabel(visit.date)+' '+visit.time],['Entry gate',visit.gate],['ID Deposited',visit.idDeposited===undefined?'Not Recorded':visit.idDeposited?'Yes':'No']].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    <h3>{visit.name}</h3>{guard?<p className="muted">{gates[0]}</p>:<dl className="details-grid">{[['Visit ID',visit.id],['Entry date and time',dateLabel(visit.date)+' '+visit.time],['Entry gate',visit.gate],['ID Deposited',visit.idDeposited===undefined?'Not Recorded':visit.idDeposited?'Yes':'No']].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
     {!canCheckOut(visit)&&<p className="error-text" role="alert">This visitor is no longer Inside. Close this dialog and review the record.</p>}
-    <div className="form-grid"><Field label="Exit Gate *"><select name="exitGate" required value={gate} onChange={e=>{setGate(e.target.value);setPending('')}} aria-invalid={!!errors.gate} aria-describedby={errors.gate?'checkout-gate-error':undefined}><option value="">Select exit gate</option>{gates.map(g=><option key={g}>{g}</option>)}</select>{errors.gate&&<small className="error-text" id="checkout-gate-error">{errors.gate}</small>}</Field>
-</div>
-    <div className="visitor-account-identity"><strong>Responsible Personnel: {db.currentUser?.name}</strong><Badge value={db.currentUser?.role||'Not signed in'}/><span className="muted">The checkout records the exit time and the signed-in account.</span></div>
+    {!guard&&<><div className="form-grid"><Field label="Exit Gate *"><select name="exitGate" required value={gate} onChange={e=>{setGate(e.target.value);setPending('')}} aria-invalid={!!errors.gate} aria-describedby={errors.gate?'checkout-gate-error':undefined}><option value="">Select exit gate</option>{gates.map(g=><option key={g}>{g}</option>)}</select>{errors.gate&&<small className="error-text" id="checkout-gate-error">{errors.gate}</small>}</Field></div>
+    <div className="visitor-account-identity"><strong>Responsible Personnel: {db.currentUser?.name}</strong><Badge value={db.currentUser?.role||'Not signed in'}/><span className="muted">The checkout records the exit time and the signed-in account.</span></div></>}
     <div className="checks"><label><input type="checkbox" name="departed" required checked={departed} onChange={e=>{setDeparted(e.target.checked);setPending('')}} aria-invalid={!!errors.departed} aria-describedby={errors.departed?'checkout-departed-error':undefined}/>I confirm that the visitor has departed. *</label>{errors.departed&&<small id="checkout-departed-error" className="error-text">{errors.departed}</small>}
     {visit.idDeposited===true&&<label><input type="checkbox" name="idReturned" checked={idReturned} onChange={e=>setIdReturned(e.target.checked)}/>ID Returned &mdash; the deposited ID has been handed back.</label>}</div>
     {visit.idDeposited===true&&!idReturned&&<p className="callout amber">Checkout can proceed. ID custody will remain unresolved until an ID return is recorded.</p>}

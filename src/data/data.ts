@@ -17,7 +17,8 @@ export type PersonnelDesignation = typeof personnelDesignations[number]
 export type PersonnelResponsibility = typeof personnelResponsibilities[number]
 export type Person = { id: string; uncId: string; name: string; position: string; status: string; contact: string; photo?: string; designation?: PersonnelDesignation; organizationalResponsibility?: PersonnelResponsibility }
 export type Assignment = { id: string; personId: string; location: string; date: string; start: string; end: string }
-export type Activity = { id: string; date: string; time?: string; event: string; detail: string; actor: string; actorId?: string; personId?: string }
+export type ActivityTarget = {kind:'items'|'incidents'|'formal'|'schedule'|'reassignment';id:string}
+export type Activity = { id: string; date: string; time?: string; at?:string; event: string; detail: string; actor: string; actorId?: string; personId?: string; target?:ActivityTarget }
 export const locations = ['UNC Arch / Entrance', 'E-Library', 'JH Building', 'UNC Sports Palace']
 export function periodMatches(date:string,period:string,customStart=TODAY,customEnd=TODAY){
   if(period==='All')return true

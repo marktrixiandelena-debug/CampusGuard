@@ -31,7 +31,7 @@ const initial={profiles:visitorProfiles,visits,result:null}
 const actor={...resolveSession(mockAccounts,'ACCOUNT-MAIN',people),gates:[securityGates[0]]}
 const context={people,assignments,actor}
 const exitContext={...context,actor:{...actor,accountId:'TEST-SECOND',personId:'SEC-002',gates:[...securityGates]}}
-const input={firstName:'Test',middleName:'Marie',lastName:'Visitor',idType:'National ID',purpose:'Admissions',idDeposited:'Yes',gate:'Gate 1 (Main)',identityVerified:true,guardId:'SEC-001'}
+const input={fullName:'Test Marie Visitor',purpose:'Admissions',idDeposited:'Yes',gate:'Gate 1 (Main)',identityVerified:true,guardId:'SEC-001'}
 const action={type:'checkIn',requestId:'request-1',visitId:'new-visit',newProfileId:'new-profile',input,context,at:'2026-11-16T03:00:00Z'}
 let state=visitorReducer(initial,action)
 assert.ok(state.result.ok)
@@ -41,10 +41,12 @@ assert.equal(state.visits[0].date,'2026-11-16')
 assert.equal(state.visits[0].time,'11:00')
 assert.equal(state.visits[0].entryGuardId,'SEC-001')
 assert.equal(state.visits[0].idReturned,false)
+assert.equal(state.visits[0].identification,'Not Recorded')
+assert.deepEqual(state.profiles[0],{id:'new-profile',fullName:'Test Marie Visitor'})
 assert.equal(state.visits[0].entryAssignment,undefined,'Unmapped gates must not invent assignment history')
 assert.deepEqual(visitorSummary(state.visits,'2026-11-16'),{inside:3,entries:1,vehicles:0,denied:0})
 assert.equal(visitorReducer(state,action),state,'Replaying the same confirmation changes nothing')
-for(const patch of [{firstName:' '},{lastName:''},{idType:''},{purpose:''},{idDeposited:''},{identityVerified:false},{gate:'invented'}]){
+for(const patch of [{fullName:' '},{fullName:'Test'},{purpose:''},{idDeposited:''},{identityVerified:false},{gate:'invented'}]){
   const rejected=visitorReducer(initial,{...action,input:{...input,...patch}})
   assert.ok(!rejected.result.ok,JSON.stringify(patch))
   assert.equal(rejected.visits,visits)
@@ -54,8 +56,21 @@ let duplicate=visitorReducer(state,{...action,requestId:'repeat',visitId:'anothe
 assert.ok(!duplicate.result.ok)
 assert.equal(duplicate.visits,state.visits)
 assert.ok(!visitorReducer(initial,{...action,input:{...input,profileId:'missing'}}).result.ok)
-assert.ok(!visitorReducer(initial,{...action,input:{...input,firstName:'Maria',middleName:'',lastName:'Santos'}}).result.ok,'Existing profiles require explicit selection')
-assert.ok(!visitorReducer(initial,{...action,input:{...input,firstName:'Nestor',middleName:'',lastName:'Balboa',idType:'UMID',profileId:'VP-001'}}).result.ok,'Legacy Inside visits block ambiguous duplicates')
+assert.ok(!visitorReducer(initial,{...action,input:{...input,fullName:'Maria Santos'}}).result.ok,'Existing profiles require explicit selection')
+assert.ok(!visitorReducer(initial,{...action,input:{...input,fullName:'Nestor Balboa',profileId:'VP-001'}}).result.ok,'Legacy Inside visits block ambiguous duplicates')
+
+const head={...context,actor:resolveSession(mockAccounts,'ACCOUNT-HEAD',people)}
+const sameName={...input,fullName:'  Maria   Santos  ',differentPerson:true,idDeposited:'No'}
+assert.equal(visitorReducer(initial,{...action,input:sameName}).result.ok,false,'A Guard cannot create an ambiguous duplicate')
+assert.equal(visitorReducer(initial,{...action,context:head,input:{...sameName,differentPerson:false}}).result.ok,false)
+assert.equal(visitorReducer(initial,{...action,context:head,input:{...sameName,identityVerified:false}}).result.ok,false)
+const distinct=visitorReducer(initial,{...action,context:head,input:sameName})
+assert.ok(distinct.result.ok)
+assert.equal(distinct.visits[0].idDeposited,false)
+assert.deepEqual(distinct.profiles[0],{id:'new-profile',fullName:'Maria Santos'})
+assert.deepEqual(distinct.profiles.slice(1),visitorProfiles)
+assert.ok(visitorReducer(initial,{...action,context:head,input:{...sameName,fullName:'Nestor Balboa'}}).result.ok,
+  'A verified different person can check in even when the namesake has an unlinked legacy entry')
 
 const exit={type:'checkOut',requestId:'exit-1',at:'2026-11-16T04:00:00Z',context:exitContext,input:{visitId:'new-visit',gate:'Gate 2 (Side)',guardId:'SEC-002',departed:true,idReturned:false}}
 for(const patch of [{departed:false},{gate:''}])assert.ok(!visitorReducer(state,{...exit,input:{...exit.input,...patch}}).result.ok)
@@ -77,7 +92,7 @@ assert.equal(legacy.visits[0].idDeposited,undefined)
 assert.equal(legacy.visits[0].idReturned,undefined,'Unknown legacy custody must stay unknown')
 assert.equal(legacy.visits[0].entryGuardId,undefined)
 assert.ok(!visitorReducer(initial,{...exit,input:{...exit.input,visitId:visits.at(-1).id}}).result.ok)
-const repeat=visitorReducer(state,{...action,context:{...context,returningProfileId:'new-profile'},requestId:'second-entry',visitId:'new-visit-2',at:'2026-11-17T03:00:00Z',input:{...input,profileId:'new-profile',idDeposited:'No'}})
+const repeat=visitorReducer(state,{...action,context:{...context,returningProfileId:'new-profile'},requestId:'second-entry',visitId:'new-visit-2',at:'2026-11-17T03:00:00Z',input:{...input,lookupToken:'verified-token',idDeposited:'No'}})
 assert.ok(repeat.result.ok)
 assert.equal(repeat.profiles.length,state.profiles.length,'A repeat visit reuses the selected profile')
 assert.equal(repeat.visits[0].idDeposited,false)
@@ -118,7 +133,7 @@ assert.deepEqual(projection.map(visit=>visit.gate),securityGates)
 assert.deepEqual(Object.keys(projection[0]).sort(),['id','date','time','gate','entryAt','exitAt','exitGate','status','outcome'].sort())
 assert.equal(projection[0].exitGate,securityGates[1])
 
-const otherGateInput={...input,firstName:'Nestor',middleName:'',lastName:'Balboa',idType:'UMID'}
+const otherGateInput={...input,fullName:'Nestor Balboa'}
 const hiddenSubmit=profileId=>visitorReducer(scoped,{...action,requestId:'scope-test',input:{...otherGateInput,profileId}})
 const hidden=hiddenSubmit('VP-001'),unmatched=hiddenSubmit('missing'),duplicateName=hiddenSubmit(undefined)
 for(const result of [hidden,unmatched,duplicateName]){
@@ -127,7 +142,7 @@ for(const result of [hidden,unmatched,duplicateName]){
   assert.equal(result.profiles,scoped.profiles)
   assert.deepEqual(result.result.errors,hidden.result.errors,'A denied lookup does not confirm the existence of a profile')
 }
-assert.ok(visitorReducer(scoped,{...action,context:{...context,returningProfileId:'VP-001'},requestId:'cross-gate-lookup',visitId:'new-visit-3',input:{...otherGateInput,profileId:'VP-001'}}).result.ok)
+assert.ok(visitorReducer(scoped,{...action,context:{...context,returningProfileId:'VP-001'},requestId:'cross-gate-lookup',visitId:'new-visit-3',input:{...otherGateInput,lookupToken:'verified-token'}}).result.ok)
 const outsideCheckout=visitId=>visitorReducer(scoped,{...exit,context,requestId:'scope-checkout',input:{...exit.input,visitId,gate:securityGates[0]}})
 assert.deepEqual(outsideCheckout(historical[1].id).result,outsideCheckout('missing').result)
 console.log('PASS: redacted monitoring, exact campus-wide identity matching, protected profile selection, and gate-scoped checkout.')

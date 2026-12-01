@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { createStoreCommands, initialStoreState, operationalSession, sessionFor, sessionKeyFor } from '../src/app/store-commands.ts'
 import { demoGateSchedule } from '../src/app/demo-duty.ts'
-import { publishedDutySchedules, rfidEntranceGate } from '../src/features/personnel/deployment.ts'
+import { finalizedDutySchedules, rfidEntranceGate } from '../src/features/personnel/deployment.ts'
 import { effectiveDutyWindows, reassignmentStatus } from '../src/features/personnel/reassignment.ts'
+import { reportPacket } from '../src/features/incidents/incident-workflow.ts'
 import { visibleLostFoundItems } from '../src/features/lost-found/item-matching.ts'
 import { canAccessPath, hasPermission } from '../src/features/auth/auth-data.ts'
 import { ownIncidentReports } from '../src/features/incidents/incident-data.ts'
-import { getGuardActivity } from '../src/features/dashboard/guard-activity.ts'
+import { projectOperationalActivity } from '../src/features/dashboard/operational-activity.ts'
 import { weeklyDuties } from '../src/features/personnel/weekly-duty-template.ts'
 import { copyWeeklySelections, previousWeeklyDraft } from '../src/features/personnel/weekly-draft.ts'
 import { initialRecords } from './fixtures/sample-records.ts'
@@ -36,12 +37,6 @@ const deniedWrites=[
   ()=>commands.changePersonnel({kind:'edit',id:'SEC-001',profile}),
   ()=>commands.changePersonnel({kind:'status',id:'SEC-001',status:'Inactive'}),
   ()=>commands.changePersonnel({kind:'photo',id:'SEC-001',photo:'data:image/png;base64,AA=='}),
-  ()=>commands.changeCampusMap({kind:'add',name:'Out of scope'}),
-  ()=>commands.changeCampusMap({kind:'rename',id:'post-1',name:'Out of scope'}),
-  ()=>commands.changeCampusMap({kind:'photo'}),
-  ()=>commands.changeCampusMap({kind:'pin',id:'post-1',pin:{x:30,y:30}}),
-  ()=>commands.changeCampusMap({kind:'links',id:'post-1',duties:[1]}),
-  ()=>commands.changeCampusMap({kind:'remove',id:'post-1'}),
   ()=>commands.saveIncident(incidentPatch),
   ()=>commands.saveIncident(incidentPatch,incidentId),
   ()=>commands.confirmItemRelease({...release,actor:{role:'Security Head',accountId:'ACCOUNT-HEAD'}}),
@@ -66,7 +61,7 @@ function assertDeniedWrites(label,{allowWeeklyDraft=false,allowItemWrites=false}
     assert.deepEqual(state,contents,label)
   }
 }
-const visitInput={firstName:'RBAC',middleName:'',lastName:'Test',idType:'National ID',purpose:'Admissions',
+const visitInput={fullName:'RBAC Test',purpose:'Admissions',
   idDeposited:'No',identityVerified:true,gate:'Gate 1 (Main)',guardId:'SEC-006'}
 function assertDeniedVisit(write,label){
   const before=state
@@ -81,7 +76,7 @@ assertDeniedWrites('anonymous commands denied')
 assertDeniedVisit(()=>commands.checkInVisitor(visitInput),'anonymous check-in denied')
 commands.signIn('00-00990',headPassword)
 const head=sessionFor(state)
-assert.ok(hasPermission(head,'schedule.approve'))
+assert.ok(hasPermission(head,'schedule.finalize'))
 assert.ok(hasPermission(head,'reassignment.approve'))
 assert.ok(!canAccessPath(head,'/personnel/unknown'))
 assert.ok(!canAccessPath(head,'/personnel/personnel'))
@@ -100,15 +95,16 @@ assert.ok(commands.changePersonnel({kind:'status',id:'SEC-001',status:'Inactive'
 assert.ok(!Object.hasOwn(state.rosterStates,rosterKey))
 assert.equal(state.rosterStates.keep,'Draft')
 assert.ok(commands.changePersonnel({kind:'status',id:'SEC-001',status:'Active'}))
-const post=commands.changeCampusMap({kind:'add',name:'Test map post'})
-assert.ok(post?.id)
-assert.ok(commands.changeCampusMap({kind:'pin',id:post.id,pin:{x:50,y:50}}))
-assert.ok(commands.changeCampusMap({kind:'links',id:post.id,duties:[1]}))
-assert.ok(!commands.changeCampusMap({kind:'remove',id:post.id}))
 assert.ok(commands.saveIncident({...incidentPatch,reportStatus:'Forwarded'},incidentId))
 assert.equal(state.incidents.find(row=>row.id===incidentId).reportStatus,reportStatus)
-assert.ok(commands.saveIncident({...incidentPatch,reportStatus:'Forwarded'}))
+assert.ok(commands.submitInitialIncident({...incidentPatch,reportStatus:'Forwarded'}))
 assert.equal(state.incidents[0].reportStatus,'Draft')
+const headSubmission=state.incidents[0]
+assert.deepEqual([headSubmission.type,headSubmission.date,headSubmission.time,headSubmission.status],['','','','Open'])
+assert.equal(headSubmission.initialSubmission.authorPersonId,head.personId)
+assert.equal(headSubmission.initialSubmission.attribution.at,headSubmission.initialSubmission.submittedAt)
+assert.equal(commands.submitInitialIncident({location:' ',description:'Observed situation'}),false)
+assert.equal(commands.submitInitialIncident({location:'Library',description:' '}),false)
 assert.ok(retainedDraftSave(draft))
 assert.ok(commands.saveItemDocument(document))
 const beforeForgedDocument=state
@@ -142,10 +138,13 @@ assert.ok(!canAccessPath(officer,'/incidents'))
 for(const path of ['/personnel','/personnel/duty-schedule','/personnel/duty-schedule/new','/personnel/duty-schedule/draft/test-draft','/visitors'])assert.ok(canAccessPath(officer,path),path)
 for(const path of ['/personnel/duty-schedule/selected-shift','/personnel/campus-posts','/personnel/assignments','/personnel/activity-history','/accounts'])assert.ok(!canAccessPath(officer,path),path)
 assert.ok(!hasPermission(officer,'personnel.private.read'))
-assert.ok(!hasPermission(officer,'schedule.approve'))
+assert.ok(hasPermission(officer,'schedule.finalize'))
 assert.ok(!hasPermission(officer,'visitors.identity.lookup'))
 assertDeniedWrites('Officer with report preparation grant',{allowWeeklyDraft:true,allowItemWrites:true})
-assert.ok(!commands.submitInitialIncident(incidentPatch))
+assert.ok(commands.submitInitialIncident(incidentPatch))
+assert.equal(state.incidents[0].initialSubmission.authorPersonId,officer.personId)
+assert.equal(state.incidents[0].initialSubmission.facts.type,'')
+assert.equal(state.incidents[0].status,'Open')
 const officerFound='LF-OFFICER-FOUND',officerLost='LF-OFFICER-LOST'
 const officerDoc={...document,id:'OFFICER-FOUND-DOC',itemId:officerFound}
 assert.ok(commands.createItemRecord(officerFound,intake,officerDoc))
@@ -175,9 +174,12 @@ const editedDraft={...loadedDraft,end:'2026-12-06',updatedAt:'1900-01-01T00:00:0
 assert.ok(officerScreen.saveWeeklyDraft(editedDraft),'An Officer can edit a shared draft created by the Head')
 assert.deepEqual({...state.weeklyDrafts[0],updatedAt:editedDraft.updatedAt,expectedRevision:loadedDraft.revision},{...editedDraft,revision:loadedDraft.revision+1})
 assert.ok(Date.parse(state.weeklyDrafts[0].updatedAt)>Date.parse(editedDraft.updatedAt))
-assert.deepEqual({...state,weeklyDrafts:beforeDraft.weeklyDrafts},beforeDraft,'An Officer draft save only changes drafts')
+assert.deepEqual({...state,weeklyDrafts:beforeDraft.weeklyDrafts,activities:beforeDraft.activities},beforeDraft,'An Officer draft save only changes drafts and activity')
+assert.equal(state.activities[0].actorId,sessionFor(state).accountId)
+assert.deepEqual(state.activities[0].target,{kind:'schedule',id:loadedDraft.id})
+assert.equal(state.activities[0].at,state.weeklyDrafts[0].updatedAt)
 assert.ok(retainedDraftSave({...draft,id:'officer-draft',start:'2026-12-07',end:'2026-12-12'}),'An Officer can create a shared draft')
-assert.deepEqual({...state,weeklyDrafts:beforeDraft.weeklyDrafts},beforeDraft,'Draft creation preserves deployment and legacy records')
+assert.deepEqual({...state,weeklyDrafts:beforeDraft.weeklyDrafts,activities:beforeDraft.activities},beforeDraft,'Draft creation preserves deployment and legacy records')
 const afterOfficerDraft=state
 assert.equal(retainedDraftSave({...editedDraft,id:'officer-duplicate'}),false)
 assert.equal(state,afterOfficerDraft)
@@ -289,13 +291,15 @@ for(const path of ['/my-duty','/my-activity','/my-account']){
   assert.ok(!canAccessPath({...guard,role:'Detachment Officer'},path))
   assert.ok(!canAccessPath({...guard,role:'Security Head'},path))
 }
-const events=getGuardActivity({...guard,gates:['Gate 1 (Main)']},[{id:'INC-own',submittedAt:'2026-11-29T02:00:00Z'}],[
+const events=projectOperationalActivity({...guard,gates:['Gate 1 (Main)']},{...state,activities:[],incidentCases:{},
+  incidents:[{id:'INC-own',initialSubmission:{authorPersonId:guard.personId,submittedAt:'2026-11-29T02:00:00Z'}}],visits:[
   {id:'in-scope',gate:'Gate 1 (Main)',outcome:'Entered',entryGuardId:guard.personId,entryAt:'2026-11-29T01:00:00Z',exitActorId:guard.accountId,exitAt:'2026-11-30T01:00:00Z',exitGate:'Gate 2 (Side)'},
   {id:'out-of-scope',gate:'Gate 2 (Side)',outcome:'Entered',entryActorId:guard.accountId,entryAt:'2026-11-29T01:00:00Z'},
   {id:'another-user',gate:'Gate 1 (Main)',outcome:'Entered',entryActorId:'another',entryGuardId:guard.personId,entryAt:'2026-11-29T01:00:00Z'},
   {id:'unattributed',gate:'Gate 1 (Main)',outcome:'Entered',entryAt:'2026-11-30T03:00:00Z'},
-])
-assert.deepEqual(events.map(event=>event.key),['exit:in-scope','incident:INC-own','entry:in-scope','entry:out-of-scope'])
+]})
+assert.deepEqual(events.map(event=>event.id),['exit:in-scope','initial:INC-own','entry:in-scope','entry:out-of-scope'])
+assert.equal(events.find(row=>row.reference==='out-of-scope').href,undefined)
 const guardScreen=commands.forSession(sessionKeyFor(state)),beforePin=state
 guardScreen.changePin({...changePin,credential:'1234',confirmation:'1234'})
 assert.ok(state.auth.result.errors.credential)
@@ -324,68 +328,38 @@ function lifecycleLogin(id,credential){
   return lifecycleCommands.forSession(sessionKeyFor(lifecycle))
 }
 const weeklyRecord=id=>lifecycle.weeklyDrafts.find(row=>row.id===id)
-const actionFor=(kind,id,extra={})=>({kind,id,expectedRevision:weeklyRecord(id).revision,...extra})
+const candidate=id=>({...weeklyRecord(id),expectedRevision:weeklyRecord(id).revision})
 const rosterWith=number=>weeklyDuties.map(duty=>duty.number===number?{...duty,personnel:{id:'SEC-001'}}:duty)
-let submittingOfficer=lifecycleLogin('00-00002','OfficerFixture!')
-assert.ok(submittingOfficer.saveWeeklyDraft({id:'night',start:'2027-07-01',end:'2027-07-02',duties:rosterWith(22)}))
-assert.ok(submittingOfficer.saveWeeklyDraft({id:'morning',start:'2027-07-03',end:'2027-07-03',duties:rosterWith(3)}))
-assert.ok(submittingOfficer.saveWeeklyDraft({id:'coverage-overlap',start:'2027-07-02',end:'2027-07-03',duties:weeklyDuties}))
-const editable=weeklyRecord('night')
-assert.equal(editable.status,'Draft')
-const submitNight=actionFor('submit','night')
-assert.equal(submittingOfficer.transitionWeeklySchedule(submitNight),null)
-assert.equal(weeklyRecord('night').status,'Pending Approval')
-assert.ok(submittingOfficer.transitionWeeklySchedule(submitNight))
-assert.ok(submittingOfficer.transitionWeeklySchedule(actionFor('publish','night',{acknowledgeVacancies:true})))
-assert.ok(submittingOfficer.transitionWeeklySchedule(actionFor('return','night',{reason:'Unauthorized'})))
-assert.equal(submittingOfficer.saveWeeklyDraft({...editable,expectedRevision:weeklyRecord('night').revision}),false)
-assert.equal(submittingOfficer.transitionWeeklySchedule(actionFor('submit','morning')),null)
-assert.equal(submittingOfficer.transitionWeeklySchedule(actionFor('submit','coverage-overlap')),null)
-const firstSubmission=structuredClone(weeklyRecord('night').history[0])
-let headReview=lifecycleLogin('00-00990',headPassword)
-assert.ok(submittingOfficer.transitionWeeklySchedule(actionFor('return','night',{reason:'Expired'})))
-const beforeRejectedReturn=lifecycle
-assert.ok(headReview.transitionWeeklySchedule(actionFor('return','night',{reason:'   '})))
-assert.ok(headReview.transitionWeeklySchedule(actionFor('anything-else','night')))
-assert.equal(lifecycle,beforeRejectedReturn)
-assert.ok(headReview.changePersonnel({kind:'status',id:'SEC-001',status:'Inactive'}))
-assert.ok(headReview.transitionWeeklySchedule(actionFor('publish','night',{acknowledgeVacancies:true})))
-assert.equal(headReview.transitionWeeklySchedule(actionFor('return','night',{reason:'  Verify staffing  '})),null)
-assert.equal(weeklyRecord('night').history[1].reason,'Verify staffing')
-assert.equal(weeklyRecord('night').status,'Returned for Revision')
-assert.ok(headReview.changePersonnel({kind:'status',id:'SEC-001',status:'Active'}))
-assert.ok(headReview.transitionWeeklySchedule(actionFor('submit','night')))
-submittingOfficer=lifecycleLogin('00-00002','OfficerFixture!')
-const returned=weeklyRecord('night')
-assert.ok(submittingOfficer.saveWeeklyDraft({...returned,expectedRevision:returned.revision}))
-assert.equal(weeklyRecord('night').status,'Returned for Revision')
-assert.equal(submittingOfficer.transitionWeeklySchedule(actionFor('submit','night')),null)
-headReview=lifecycleLogin('00-00990',headPassword)
-assert.ok(headReview.transitionWeeklySchedule(actionFor('publish','night',{acknowledgeVacancies:false})))
-const beforePublish=lifecycle
-assert.equal(headReview.transitionWeeklySchedule(actionFor('publish','night',{acknowledgeVacancies:true})),null)
-const published=structuredClone(weeklyRecord('night'))
-assert.equal(published.status,'Published')
-assert.deepEqual(published.history[0],firstSubmission)
-assert.equal(published.history.at(-1).actor.accountId,'ACCOUNT-HEAD')
-assert.equal(published.history.at(-1).snapshot.controlNumber,'UNC-FM-SO-09')
-assert.deepEqual(published.history.at(-1).acknowledgedVacancies,weeklyDuties.filter(duty=>duty.number!==22).map(duty=>duty.number))
-assert.deepEqual({...lifecycle,weeklyDrafts:beforePublish.weeklyDrafts},beforePublish,'Publication changes only schedule records')
-assert.ok(headReview.transitionWeeklySchedule(actionFor('publish','morning',{acknowledgeVacancies:true})),'Adjacent published overnight duty blocks publication')
-assert.ok(headReview.transitionWeeklySchedule(actionFor('publish','coverage-overlap',{acknowledgeVacancies:true})),'Published coverage overlap blocks publication')
-assert.equal(headReview.saveWeeklyDraft({...published,expectedRevision:published.revision}),false)
-const originalAssignee=lifecycle.people.find(person=>person.id==='SEC-001')
-assert.ok(headReview.changePersonnel({kind:'edit',id:originalAssignee.id,profile:{...originalAssignee,name:'Corrected after publication'}}))
-assert.deepEqual(weeklyRecord('night'),published)
-const previous=previousWeeklyDraft(lifecycle.weeklyDrafts,'2027-07-03')
-assert.equal(previous.status,'Published')
-assert.equal(copyWeeklySelections(previous,new Map(lifecycle.people.map(person=>[person.id,person]))).selections[22].name,'Corrected after publication')
-assert.notEqual(published.history.at(-1).snapshot.duties[21].personnel.name,'Corrected after publication')
-const guardReview=lifecycleLogin('00-00001','012345')
+const officerSchedule=lifecycleLogin('00-00002','OfficerFixture!')
+assert.ok(officerSchedule.saveWeeklyDraft({id:'night',start:'2027-07-01',end:'2027-07-02',duties:rosterWith(22)}))
+assert.ok(officerSchedule.saveWeeklyDraft({id:'morning',start:'2027-07-03',end:'2027-07-03',duties:rosterWith(3)}))
+assert.ok(officerSchedule.saveWeeklyDraft({id:'overlap',start:'2027-07-02',end:'2027-07-03',duties:weeklyDuties}))
+const editable=candidate('night')
+assert.ok(officerSchedule.finalizeWeeklySchedule({...editable,expectedRevision:0}))
+assert.equal(officerSchedule.finalizeWeeklySchedule(editable),null)
+const finalized=structuredClone(weeklyRecord('night'))
+assert.equal(finalized.status,'Finalized')
+assert.equal(finalized.finalization.actor.accountId,'LIFECYCLE-OFFICER')
+assert.equal(finalized.finalization.snapshot.controlNumber,'UNC-FM-SO-09')
+assert.equal(officerSchedule.saveWeeklyDraft(candidate('night')),false)
+assert.ok(officerSchedule.finalizeWeeklySchedule(candidate('night')))
+const headSchedule=lifecycleLogin('00-00990',headPassword)
+assert.ok(officerSchedule.finalizeWeeklySchedule(candidate('morning')))
+const beforeConflicts=lifecycle
+assert.ok(headSchedule.finalizeWeeklySchedule(candidate('morning')),'Adjacent overnight assignment blocks finalization')
+assert.ok(headSchedule.finalizeWeeklySchedule(candidate('overlap')),'Finalized coverage overlap blocks finalization')
+assert.equal(lifecycle,beforeConflicts)
+const person=lifecycle.people.find(person=>person.id==='SEC-001')
+assert.ok(headSchedule.changePersonnel({kind:'edit',id:person.id,profile:{...person,name:'Corrected after finalization'}}))
+assert.deepEqual(weeklyRecord('night'),finalized)
+assert.equal(previousWeeklyDraft(lifecycle.weeklyDrafts,'2027-07-03').status,'Finalized')
+assert.equal(copyWeeklySelections(finalized,new Map(lifecycle.people.map(person=>[person.id,person]))).selections[22].name,'Corrected after finalization')
+assert.equal(headSchedule.finalizeWeeklySchedule({id:'direct',start:'2027-07-04',end:'2027-07-04',duties:weeklyDuties}),null)
+const guardSchedule=lifecycleLogin('00-00001','012345')
 const beforeGuard=lifecycle
-assert.ok(guardReview.transitionWeeklySchedule(actionFor('return','morning',{reason:'Denied'})))
+assert.ok(guardSchedule.finalizeWeeklySchedule(candidate('morning')))
 assert.equal(lifecycle,beforeGuard)
-console.log('PASS: weekly lifecycle permissions, revision locks, return reason, live approval checks, vacancy acknowledgment, immutable document snapshots, and published copy sources.')
+console.log('PASS: role-scoped finalization, stale revisions, vacancy warnings, overnight and coverage blockers, immutable rosters, and copying.')
 
 {
   const [gate1,gate2]=['Gate 1 (Main)','Gate 2 (Side)']
@@ -416,34 +390,38 @@ console.log('PASS: weekly lifecycle permissions, revision locks, return reason, 
     assert.deepEqual(scope('14:00').gates,[gate2])
     assert.deepEqual(scope('22:00').gates,[])
     const vacant=structuredClone(schedule)
-    delete vacant.history.at(-1).snapshot.duties[2].personnel
-    for(const weeklyDrafts of [[{...schedule,status:'Draft'}],[{...schedule,status:'Pending Approval'}],
-      [{...schedule,history:[]}],[vacant],[schedule,{...schedule,id:'overlap'}],[]])
+    delete vacant.finalization.snapshot.duties[2].personnel
+    for(const weeklyDrafts of [[{...schedule,status:'Draft'}],
+      [{...schedule,finalization:undefined}],[vacant],[schedule,{...schedule,id:'overlap'}],[]])
       assert.deepEqual(scope('06:00',{...store,weeklyDrafts}).gates,[])
     assert.equal(scope('06:00',{...store,people:store.people.map(row=>row.id===person.id?{...row,status:'Inactive'}:row)}),null)
-    assert.equal(guard.lookupReturningVisitor('Fictional Visitor').profile,undefined)
+    assert.equal(guard.lookupReturningVisitor('Fictional Visitor').name,undefined)
     time('08:00:00')
-    assert.equal(guard.lookupReturningVisitor('Fictional').profile,undefined)
+    assert.equal(guard.lookupReturningVisitor('Fictional').name,undefined)
     assert.match(guard.lookupReturningVisitor('Maria Santos').message,/Security Head/)
     const matched=guard.lookupReturningVisitor('  FICTIONAL   VISITOR ')
-    assert.equal(matched.profile.id,returning.id)
-    assert.deepEqual(Object.keys(matched.profile).sort(),['firstName','id','idType','lastName'])
-    const checkIn={...visitInput,profileId:returning.id,firstName:returning.firstName,lastName:returning.lastName,idType:'UMID'}
+    assert.equal(matched.name,'Fictional Visitor')
+    assert.deepEqual(Object.keys(matched).sort(),['name','token'])
+    const checkIn={...visitInput,gate:undefined,fullName:'Fictional Visitor'}
     const before=store.visitor
-    guard.checkInVisitor(checkIn)
+    guard.checkInVisitor({...checkIn,profileId:returning.id})
     assert.equal(store.visitor.result.ok,false,'A supplied profile ID alone grants no access')
+    guard.checkInVisitor({...checkIn,lookupToken:matched.token,fullName:'Different Visitor'})
+    assert.equal(store.visitor.result.ok,false,'A token cannot be used with a changed name')
     guard.checkInVisitor({...checkIn,lookupToken:matched.token,identityVerified:false})
     assert.equal(store.visitor.result.ok,false)
     assert.equal(store.visitor.visits,before.visits)
     guard.checkInVisitor({...checkIn,lookupToken:matched.token})
     assert.equal(store.visitor.result.ok,true)
     const entry=store.visitor.visits[0]
+    assert.equal(entry.gate,gate1)
+    assert.equal(entry.profileId,returning.id)
     assert.equal(entry.entryAttribution.duty.number,3)
     assert.equal(entry.entryAttribution.duty.scheduleId,schedule.id)
     assert.equal(entry.entryAttribution.duty.post,gate1)
     assert.equal(entry.entryAttribution.personId,person.id)
     assert.equal(store.visitor.profiles,before.profiles,'Returning lookup reuses the canonical identity')
-    guard.checkInVisitor({...visitInput,firstName:'Same Gate'})
+    guard.checkInVisitor({...visitInput,gate:undefined,fullName:'Same Gate Visitor'})
     const sameGateVisit=store.visitor.visits[0]
     time('09:00:00')
     guard.checkOutVisitor({visitId:sameGateVisit.id,gate:gate1,departed:true,idReturned:false})
@@ -468,7 +446,7 @@ console.log('PASS: weekly lifecycle permissions, revision locks, return reason, 
     assert.equal(store.incidents[0].initialSubmission.attribution.duty,undefined)
     assert.equal(store.incidents[0].initialSubmission.attribution.accountId,'ACCOUNT-MAIN')
     const night=structuredClone(schedule)
-    night.history.at(-1).snapshot.duties[21].personnel={id:person.id,name:person.name}
+    night.finalization.snapshot.duties[21].personnel={id:person.id,name:person.name}
     store={...store,weeklyDrafts:[night]}
     time('00:01:00','2026-11-16')
     assert.equal(guard.submitInitialIncident(incidentPatch),true)
@@ -477,11 +455,11 @@ console.log('PASS: weekly lifecycle permissions, revision locks, return reason, 
     assert.equal(incidentDuty.date,date)
     assert.equal(incidentDuty.endDate,'2026-11-16')
     assert.equal(store.incidents[0].location,incidentPatch.location)
-    const events=getGuardActivity(scope('22:00'),[],store.visitor.visits)
+    const events=projectOperationalActivity(scope('22:00'),{...store,visits:store.visitor.visits})
     assert.ok(events.some(row=>row.reference===entry.id))
     assert.ok(!JSON.stringify(events).includes(returning.firstName))
     guard.logout()
-    assert.equal(guard.lookupReturningVisitor('Fictional Visitor').profile,undefined)
+    assert.equal(guard.lookupReturningVisitor('Fictional Visitor').name,undefined)
     actions.signIn('00-00990',headPassword)
     actions.checkOutVisitor(checkout)
     assert.equal(store.visitor.result.ok,true)
@@ -505,14 +483,14 @@ console.log('PASS: effective RFID authorization, live handoff, bounded identity 
   const relief=initialRecords.people.find(row=>row.id==='SEC-002')
   const officer={id:'TEST-OFFICER',personId:'SEC-003',role:'Detachment Officer',credential:'OfficerFixture!',enabled:true,gates:[],prepareFormalReport:false}
   const secondGuard={...officer,id:'TEST-RELIEF',personId:relief.id,role:'Security Guard',credential:'345678'}
-  const published=demoGateSchedule(date,guard,{accountId:'ACCOUNT-HEAD',personId:'PERSON-HEAD',name:'Head'})
-  const snapshot=published.history.at(-1).snapshot
+  const finalized=demoGateSchedule(date,guard,{accountId:'ACCOUNT-HEAD',personId:'PERSON-HEAD',name:'Head'})
+  const snapshot=finalized.finalization.snapshot
   snapshot.duties[9].personnel={id:relief.id,name:relief.name}
   delete snapshot.duties[10].personnel
   snapshot.duties[21].personnel={id:guard.id,name:guard.name}
-  const original=structuredClone(published)
+  const original=structuredClone(finalized)
   let store=initialStoreState({...initialRecords,accounts:[...initialRecords.accounts,officer,secondGuard],
-    people:initialRecords.people.map(person=>person.id===relief.id?{...person,status:'Inactive'}:person),weeklyDrafts:[published]})
+    people:initialRecords.people.map(person=>person.id===relief.id?{...person,status:'Inactive'}:person),weeklyDrafts:[finalized]})
   const actions=createStoreCommands(()=>store,next=>{store=next})
   const realDate=Date
   const at=(time,day=date)=>realDate.parse(day+'T'+time+'+08:00')
@@ -527,11 +505,11 @@ console.log('PASS: effective RFID authorization, live handoff, bounded identity 
     assert.ok(sessionFor(store))
     return screen()
   }
-  const dutyId=number=>published.id+':'+date+':'+number
+  const dutyId=number=>finalized.id+':'+date+':'+number
   const request={kind:'request',date,sourceId:dutyId(3),destinationId:dutyId(10),startAt:at('08:00:00'),endAt:at('10:00:00'),reason:'Cover Gate 2'}
   const approve=(id,acknowledgeVacancy=true)=>({kind:'approve',id,acknowledgeVacancy})
   const current=()=>operationalSession(store,now)
-  const coverage=(instant,personId)=>effectiveDutyWindows(publishedDutySchedules(store.weeklyDrafts).schedules,
+  const coverage=(instant,personId)=>effectiveDutyWindows(finalizedDutySchedules(store.weeklyDrafts).schedules,
     store.reassignments,date,instant>=at('00:00:00',nextDate)?nextDate:date,{at:instant,personId})
   try{
     assert.match(screen().changeReassignment(request),/session/)
@@ -611,3 +589,89 @@ console.log('PASS: effective RFID authorization, live handoff, bounded identity 
   }
 }
 console.log('PASS: protected temporary moves, stale and expired decisions, source vacancy, gate override and restore, reactivation, and immutable history.')
+
+{
+  const officer={id:'CASE-OFFICER',personId:'SEC-003',role:'Detachment Officer',credential:'OfficerFixture!',enabled:true,
+    prepareFormalReport:true,gates:[]}
+  let store=initialStoreState({...initialRecords,accounts:[...initialRecords.accounts,officer]})
+  const commands=createStoreCommands(()=>store,next=>{store=next})
+  const screen=()=>commands.forSession(sessionKeyFor(store))
+  const enter=(id,password)=>{commands.logout();commands.signIn(id,password);assert.ok(sessionFor(store));return screen()}
+  const guard=enter('00-00001','012345')
+  assert.ok(!canAccessPath(sessionFor(store),'/incident-reports'))
+  assert.ok(guard.submitInitialIncident({...incidentPatch,photo:'data:image/png;base64,AA=='}))
+  const incidentId=store.incidents[0].id
+  const initial=structuredClone(store.incidents[0].initialSubmission)
+  const entry=(kind,fields={})=>({kind,incidentId,...fields})
+  const fields={description:'Formal narrative',observations:'Original observations',actions:'Recorded response',evidence:'Evidence held'}
+  const packet=()=>reportPacket(sessionFor(store),store.incidents[0],store.incidentCases[incidentId])
+  assert.equal(guard.changeIncidentCase(entry('supplement',{text:'A witness supplied more information.',photo:'data:image/png;base64,AQ=='})),null)
+  assert.equal(guard.changeIncidentCase(entry('supplement',{incidentId:store.incidents[1].id,text:'Do not append'})),'This incident is unavailable.')
+  assert.match(guard.changeIncidentCase(entry('note',{text:'No Head access',shared:true})),/Head/)
+  const head=enter('00-00990',headPassword)
+  assert.ok(packet(),'Head has inherent preparation permission without a case assignment')
+  assert.equal(packet().source.facts.description,initial.facts.description)
+  assert.equal(head.changeIncidentCase(entry('note',{text:'Private follow-up',shared:false})),null)
+  assert.equal(head.changeIncidentCase(entry('note',{text:'Shared follow-up',shared:true})),null)
+  const handoffAt='2026-01-02T08:00:00.000Z'
+  assert.match(head.changeIncidentCase(entry('refer',{office:'Test office',reason:'Early handoff',handoffAt,linkReport:true})),/Finalize/)
+  assert.equal(head.changeIncidentCase(entry('refer',{office:'Test office',reason:'Early handoff',handoffAt,linkReport:false})),null)
+  assert.match(head.changeIncidentCase(entry('assign',{accountId:'ACCOUNT-MAIN'})),/preparation permission/)
+  assert.equal(head.changeIncidentCase(entry('assign',{accountId:officer.id})),null)
+  const preparer=enter('00-00003','OfficerFixture!')
+  const scoped=packet()
+  assert.deepEqual(scoped.sharedNotes.map(note=>note.text),['Shared follow-up'])
+  assert.ok(!JSON.stringify(scoped).includes('Private follow-up')&&!JSON.stringify(scoped).includes('Test office'))
+  assert.equal(scoped.source.facts.photo,initial.facts.photo)
+  assert.equal(preparer.changeIncidentCase(entry('save',{fields,revision:0})),null)
+  assert.equal(packet().status,'Draft')
+  const officerActions=()=>projectOperationalActivity(sessionFor(store),{...store,visits:store.visitor.visits})
+  assert.deepEqual(officerActions().map(row=>row.event),['Formal report draft saved'])
+  assert.ok(!JSON.stringify(officerActions()).includes(fields.description))
+  const revoke=store.auth.accounts.map(account=>account.id===officer.id?{...account,prepareFormalReport:false}:account)
+  const originalAccounts=store.auth.accounts
+  store={...store,auth:{...store.auth,accounts:revoke}}
+  const revoked=store
+  assert.equal(packet(),undefined)
+  assert.deepEqual(officerActions(),[])
+  assert.ok(!canAccessPath(sessionFor(store),'/incident-reports'))
+  assert.match(preparer.changeIncidentCase(entry('submit',{fields,revision:1})),/no longer/)
+  assert.equal(store,revoked)
+  store={...store,auth:{...store.auth,accounts:originalAccounts}}
+  assert.equal(preparer.changeIncidentCase(entry('submit',{fields,revision:1})),null)
+  assert.match(preparer.changeIncidentCase(entry('save',{fields,revision:2})),/locked/)
+  assert.match(preparer.changeIncidentCase(entry('finalize',{revision:2})),/Only the Head/)
+  const reviewer=enter('00-00990',headPassword)
+  assert.match(reviewer.changeIncidentCase(entry('return',{revision:2,reason:' '})),/reason/)
+  assert.equal(reviewer.changeIncidentCase(entry('return',{revision:2,reason:'Clarify the response'})),null)
+  reviewer.manageAccount({kind:'formalReport',accountId:'ACCOUNT-MAIN',granted:true})
+  assert.equal(reviewer.changeIncidentCase(entry('assign',{accountId:'ACCOUNT-MAIN'})),null)
+  assert.equal(packet().revision,4)
+  const former=enter('00-00003','OfficerFixture!')
+  assert.equal(packet(),undefined)
+  assert.deepEqual(officerActions(),[])
+  assert.match(former.changeIncidentCase(entry('submit',{fields,revision:4})),/no longer/)
+  const guardPreparer=enter('00-00001','012345')
+  assert.equal(packet().returnReason,'Clarify the response')
+  assert.equal(guardPreparer.changeIncidentCase(entry('submit',{fields:{...fields,actions:'Clarified response'},revision:4})),null)
+  const finalizer=enter('00-00990',headPassword)
+  assert.equal(finalizer.changeIncidentCase(entry('finalize',{revision:5})),null)
+  const report=structuredClone(store.incidentCases[incidentId].report)
+  assert.equal(report.fields.actions,'Clarified response')
+  assert.equal(report.history[0].snapshot.fields.actions,'Recorded response')
+  assert.equal(store.incidents[0].status,'Open')
+  assert.equal(finalizer.mayPrintIncident(incidentId,report.revision),true)
+  assert.match(finalizer.changeIncidentCase(entry('save',{fields,revision:report.revision})),/locked/)
+  assert.ok(finalizer.saveIncident({...store.incidents[0],status:'Resolved',description:'Updated case only'},incidentId))
+  assert.equal(finalizer.changeIncidentCase(entry('refer',{office:'Test office',reason:'Final handoff',handoffAt,linkReport:true})),null)
+  assert.equal(store.incidentCases[incidentId].entries.at(-1).reportEventId,report.history.at(-1).id)
+  assert.deepEqual(store.incidentCases[incidentId].report,report)
+  assert.deepEqual(store.incidents[0].initialSubmission,initial)
+  assert.equal(ownIncidentReports(sessionFor(store),store.incidents).length,0)
+  const owner=enter('00-00001','012345')
+  assert.equal(packet(),undefined)
+  assert.equal(owner.mayPrintIncident(incidentId,report.revision),false)
+  assert.equal(ownIncidentReports(sessionFor(store),store.incidents)[0].status,'Resolved')
+  assert.deepEqual(ownIncidentReports(sessionFor(store),store.incidents)[0].facts,initial.facts)
+}
+console.log('PASS: incident supplements, case-specific report grants, revocation, reassignment, confidential projections, revisions, finalization, and referral history.')

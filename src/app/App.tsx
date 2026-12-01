@@ -6,11 +6,12 @@ import '../styles/modules.css'
 import '../styles/refinements.css'
 import Dashboard from '../features/dashboard/Dashboard'
 import Help from '../features/help/Help'
-import Visitors from '../features/visitors/Visitors'
+import Visitors, { GuardVisitors } from '../features/visitors/Visitors'
 import LostFound from '../features/lost-found/LostFound'
 import Personnel from '../features/personnel/Personnel'
 import Incidents from '../features/incidents/Incidents'
 import MyIncidents from '../features/incidents/MyIncidents'
+import IncidentReports from '../features/incidents/IncidentReports'
 import { lazy, Suspense, useLayoutEffect } from 'react'
 const Analytics=lazy(()=>import('../features/reporting/Analytics'))
 const Reports=lazy(()=>import('../features/reporting/Reports'))
@@ -43,8 +44,8 @@ function ProtectedShell({historyOwners}:{historyOwners:Map<string,string>}){
   return currentUser?.role==='Security Guard'?<GuardShell key={sessionKey}/>:<Shell key={sessionKey}/>
 }
 function VisitorWorkspace(){
-  const {gateDutyId}=useDemo()
-  return <Visitors key={gateDutyId}/>
+  const {gateDutyId,currentUser}=useDemo()
+  return currentUser?.role==='Security Guard'?<GuardVisitors key={gateDutyId}/>:<Visitors key={gateDutyId}/>
 }
 function RoleDashboard(){
   const {currentUser}=useDemo()
@@ -66,7 +67,7 @@ function Shell(){
     const animation=main.current?.animate([{opacity:.65},{opacity:1}],{duration:200,easing:'ease-out'})
     return()=>animation?.cancel()
   },[location.pathname])
-  useEffect(()=>{const title=location.pathname.startsWith('/personnel')?'Security Personnel':({'/dashboard':'Security Dashboard','/visitors':'Gate & Visitor Management','/incidents':'Incidents','/my-incidents':'My Incidents','/lost-found':'Lost & Found','/analytics':'Security Analytics','/reports':'Security Reports','/help':'Help & Guide','/accounts':'User Accounts'} as Record<string,string>)[location.pathname]||'Dashboard';document.title=`CampusGuard | ${title}`},[location.pathname])
+  useEffect(()=>{const title=location.pathname.startsWith('/personnel')?'Security Personnel':({'/dashboard':'Security Dashboard','/visitors':'Gate & Visitor Management','/incidents':'Incidents','/incident-reports':'Prepare Reports','/my-incidents':'My Incidents','/lost-found':'Lost & Found','/analytics':'Security Analytics','/reports':'Security Reports','/help':'Help & Guide','/accounts':'User Accounts'} as Record<string,string>)[location.pathname]||'Dashboard';document.title=`CampusGuard | ${title}`},[location.pathname])
   useEffect(()=>{
     if(!drawer||!mobile)return
     const overflow=document.body.style.overflow,opener=menu.current
@@ -98,6 +99,6 @@ function Shell(){
 }
 export default function App(){
   const [historyOwners]=useState(()=>new Map<string,string>())
-  return <DemoProvider><BrowserRouter><Suspense fallback={<p className="empty">Loading CampusGuard…</p>}><Routes><Route path="/login" element={<Login/>}/><Route element={<ProtectedShell historyOwners={historyOwners}/>}><Route path="/dashboard" element={<RoleDashboard/>}/><Route path="/visitors" element={<VisitorWorkspace/>}/><Route path="/lost-found" element={<LostFound/>}/><Route path="/personnel/*" element={<Personnel/>}/><Route path="/incidents" element={<Incidents/>}/><Route path="/my-incidents" element={<MyIncidents/>}/><Route path="/my-duty" element={<GuardDuty/>}/><Route path="/my-activity" element={<GuardActivity/>}/><Route path="/my-account" element={<GuardAccount/>}/><Route path="/analytics" element={<Analytics/>}/><Route path="/reports" element={<Reports/>}/><Route path="/help" element={<Help/>}/><Route path="/accounts" element={<GuardAccounts/>}/><Route path="*" element={<Navigate to="/dashboard" replace/>}/></Route></Routes></Suspense></BrowserRouter></DemoProvider>
+  return <DemoProvider><BrowserRouter><Suspense fallback={<p className="empty">Loading CampusGuard…</p>}><Routes><Route path="/login" element={<Login/>}/><Route element={<ProtectedShell historyOwners={historyOwners}/>}><Route path="/dashboard" element={<RoleDashboard/>}/><Route path="/visitors" element={<VisitorWorkspace/>}/><Route path="/lost-found" element={<LostFound/>}/><Route path="/personnel/*" element={<Personnel/>}/><Route path="/incidents" element={<Incidents/>}/><Route path="/incident-reports" element={<IncidentReports/>}/><Route path="/my-incidents" element={<MyIncidents/>}/><Route path="/my-duty" element={<GuardDuty/>}/><Route path="/my-activity" element={<GuardActivity/>}/><Route path="/my-account" element={<GuardAccount/>}/><Route path="/analytics" element={<Analytics/>}/><Route path="/reports" element={<Reports/>}/><Route path="/help" element={<Help/>}/><Route path="/accounts" element={<GuardAccounts/>}/><Route path="*" element={<Navigate to="/dashboard" replace/>}/></Route></Routes></Suspense></BrowserRouter></DemoProvider>
 }
 

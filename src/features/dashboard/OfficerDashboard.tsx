@@ -6,9 +6,9 @@ import { Badge, Heading, Panel, Stats } from '../../shared/ui/ui'
 import { canAccessPath, hasPermission } from '../auth/auth-data'
 import { newWeeklySchedulePath, weeklyDraftPath, weeklySchedulePath } from '../personnel/WeeklyDutySchedule'
 import { weeklyEditable,weeklyStatus } from '../personnel/weekly-draft'
-import { publishedDutyCounts } from '../personnel/deployment'
+import { finalizedDutyCounts } from '../personnel/deployment'
 import { formatReportDate } from '../reporting/reporting'
-import { campusDateTime } from '../visitors/visitor-data'
+import { campusDateTime, recordedInstant } from '../visitors/visitor-data'
 import { dashboardHref } from './dashboard-data'
 import { getOfficerDashboard } from './officer-dashboard-data'
 import './dashboard.css'
@@ -16,10 +16,11 @@ import './dashboard.css'
 export default function OfficerDashboard(){
   const db=useDemo(),{date:today,time,at:now}=useCampusMinute(),user=db.currentUser
   const windows=db.getEffectiveDuties(today,today)
-  const coverage={today:publishedDutyCounts(windows,db.people),
-    now:publishedDutyCounts(windows.filter(row=>row.startAt<=now&&now<row.endAt),db.people)}
+  const coverage={today:finalizedDutyCounts(windows,db.people),
+    now:finalizedDutyCounts(windows.filter(row=>row.startAt<=now&&now<row.endAt),db.people)}
   const overview=getOfficerDashboard(db,today),draft=overview.draft
-  const draftSaved=draft&&campusDateTime(new Date(draft.record.updatedAt))
+  const savedAt=recordedInstant(draft?.record.updatedAt)
+  const draftSaved=Number.isFinite(savedAt)?campusDateTime(new Date(savedAt)):undefined
   const gatePath='/visitors',itemsPath='/lost-found',personnelPath='/personnel'
   const canMonitor=hasPermission(user,'visitors.monitor')
   const canReviewItems=canAccessPath(user,itemsPath)
@@ -28,17 +29,20 @@ export default function OfficerDashboard(){
   const activeHref=dashboardHref(personnelPath,{status:'Active'})
   const custodyHref=dashboardHref(itemsPath,{view:'awaiting-return'})
   const actions=[
+    {allowed:canAccessPath(user,'/my-incidents'),label:'Report incident',icon:PackagePlus,href:dashboardHref('/my-incidents',{action:'new'})},
+    {allowed:canAccessPath(user,'/my-incidents'),label:'My incident reports',icon:PackagePlus,href:dashboardHref('/my-incidents')},
     {allowed:canMonitor,label:'Monitor gates',icon:DoorOpen,href:dashboardHref(gatePath)},
     {allowed:hasPermission(user,'lostFound.record'),label:'Record an item',icon:PackagePlus,href:dashboardHref(itemsPath,{action:'new'})},
     {allowed:canViewPeople,label:'View active personnel',icon:UsersRound,href:activeHref},
     {allowed:canAccessPath(user,newWeeklySchedulePath),label:'Create weekly draft',icon:CalendarDays,href:dashboardHref(newWeeklySchedulePath)},
+    {allowed:canAccessPath(user,'/incident-reports'),label:'Prepare Reports',icon:CalendarDays,href:dashboardHref('/incident-reports')},
   ].filter(action=>action.allowed)
   const recent=overview.recent.filter(row=>canAccessPath(user,row.path))
 
   return <div className="dashboard-page officer-dashboard">
     <Heading title="Detachment Officer Dashboard" subtitle="Monitor gate activity, review items in custody, and prepare weekly duty drafts."/>
     <Stats title="Operational overview" metadata={`${formatReportDate(today)} · Asia/Manila`} rows={[
-      ...(canMonitor?[{label:'Currently Inside',value:overview.visitors.inside,note:'Recorded visitors across both gates, including earlier entries',href:dashboardHref(gatePath,{period:'All',status:'Inside'}),action:'View visitors inside'}]:[]),
+      ...(canMonitor?[{label:'Currently Inside',value:overview.visitors.inside,note:'Recorded visitors across both gates, including earlier entries',href:dashboardHref(gatePath,{period:'All',status:'Inside',outcome:'Entered'}),action:'View visitors inside'}]:[]),
       ...(canReviewItems?[
         {label:'Items in Custody',value:overview.custody,note:'Found items currently held by the Security Office',href:custodyHref,action:'Review items in custody'},
         {label:'Pending Ownership Verification',value:overview.pending,note:'Found items in custody awaiting verification'},
@@ -51,9 +55,9 @@ export default function OfficerDashboard(){
         {canViewDrafts&&<Panel title="Effective duty coverage">
           <div className="officer-panel-body">
             <p><strong>{coverage.today.staff}</strong> Scheduled Today · <strong>{coverage.now.staff}</strong> Currently on Duty</p>
-            <p className="muted">Published duties and approved temporary moves · {time} (Manila) · Attendance unverified</p>
+            <p className="muted">Finalized duties and approved temporary moves · {time} (Manila) · Attendance unverified</p>
             <p>Coverage windows today · {coverage.today.vacant} vacant · {coverage.today.unavailable} unavailable</p>
-            {db.publishedUnavailable&&<p className="callout amber">A published snapshot is unavailable. Its duties are excluded.</p>}
+            {db.finalizedUnavailable&&<p className="callout amber">A finalized snapshot is unavailable. Its duties are excluded.</p>}
           </div>
         </Panel>}
         {canMonitor&&<Panel title="Gate monitoring">
@@ -71,14 +75,14 @@ export default function OfficerDashboard(){
         {canViewDrafts&&<Panel title="Weekly duty schedules" className="officer-draft-summary"
           action={<Link className="dashboard-view-all" to={dashboardHref(weeklySchedulePath)}>View schedules <ArrowRight size={15} aria-hidden="true"/></Link>}>
           <div className="officer-panel-body">
-            <p className="muted">{overview.draftCount} unpublished {overview.draftCount===1?'schedule':'schedules'}</p>
-            {draft&&draftSaved?<div className="officer-draft-detail">
+            <p className="muted">{overview.draftCount} unfinalized {overview.draftCount===1?'schedule':'schedules'}</p>
+            {draft?<div className="officer-draft-detail">
               <div className="officer-draft-period"><h3>{formatReportDate(draft.record.start)} &ndash; {formatReportDate(draft.record.end)}</h3><Badge value={weeklyStatus(draft.record)}/></div>
-              <p className="muted">{draft.current?'Current coverage period':'Next coverage period'} · Saved {formatReportDate(draftSaved.date)} at {draftSaved.time} (Manila)</p>
+              <p className="muted">{draft.current?'Current coverage period':'Next coverage period'} · {draftSaved?`Saved ${formatReportDate(draftSaved.date)} at ${draftSaved.time} (Manila)`:'Save time not recorded'}</p>
               <p><strong>{draft.assigned} of {draft.record.duties.length} duties assigned</strong> · {draft.vacant} vacant</p>
               {draft.unavailable>0&&<p className="callout amber">{draft.unavailable} {draft.unavailable===1?'duty has':'duties have'} inactive or unavailable personnel.</p>}
-              {canAccessPath(user,weeklyDraftPath+draft.record.id)&&<Link className="dashboard-view-all" to={dashboardHref(weeklyDraftPath+draft.record.id)}>{weeklyEditable(draft.record)?'Open draft':'View schedule'} <ArrowRight size={15} aria-hidden="true"/></Link>}
-            </div>:<p>No unpublished schedule covers the current or an upcoming period.</p>}
+              {canAccessPath(user,weeklyDraftPath+draft.record.id)&&<Link className="dashboard-view-all" to={dashboardHref(weeklyDraftPath+draft.record.id)}>{weeklyEditable(draft.record)?'Edit Schedule':'Preview Schedule'} <ArrowRight size={15} aria-hidden="true"/></Link>}
+            </div>:<p>No unfinalized schedule covers the current or an upcoming period.</p>}
           </div>
         </Panel>}
       </div>
@@ -94,12 +98,21 @@ export default function OfficerDashboard(){
       <header className="dashboard-section-heading"><div><h2 id="officer-recent-title">Recent operations</h2><p>Latest gate activity and Lost &amp; Found reports</p></div></header>
       {recent.length>0?<><div className="dashboard-logbook-columns" aria-hidden="true"><span>Recorded</span><span>Reference</span><span>Source</span><span>Status</span><span>Action</span></div>
         <ul className="dashboard-logbook-entries">{recent.map(row=><li key={row.path+row.id}>
-          <time dateTime={new Date(row.timestamp).toISOString()}>{formatReportDate(row.date)} <small>{row.time}</small></time>
+          <time dateTime={row.at??row.date}>{formatReportDate(row.date)} {row.time&&<small>{row.time}</small>}</time>
           <span className="dashboard-record-name"><strong>{row.id}</strong></span>
           <span className="dashboard-record-location">{row.source}</span>
           <span className="dashboard-record-status"><Badge value={row.status}/></span>
           <Link className="dashboard-record-link" to={dashboardHref(row.path,{period:'All',record:row.id})} aria-label={`View record ${row.id}`}>View record <ArrowRight size={15} aria-hidden="true"/></Link>
         </li>)}</ul></>:<p className="dashboard-logbook-empty">No gate activity or Lost &amp; Found reports recorded yet.</p>}
     </section>
+    <Panel title="My Recent Actions">
+      {db.operationalActivity.length?<ul className="dashboard-logbook-entries" aria-label="My recent actions">
+        {db.operationalActivity.slice(0,5).map(row=><li key={row.id}>
+          <time dateTime={row.at}>{row.date?formatReportDate(row.date):'Date not recorded'}{row.time&&<small>{row.time} (Manila)</small>}</time>
+          <span className="dashboard-record-name"><strong>{row.event}</strong><small>{row.reference}</small></span>
+          {row.href&&<Link className="dashboard-record-link" to={row.href}>View record <ArrowRight size={16} aria-hidden="true"/></Link>}
+        </li>)}
+      </ul>:<p className="dashboard-logbook-empty">No actions recorded under your account yet.</p>}
+    </Panel>
   </div>
 }

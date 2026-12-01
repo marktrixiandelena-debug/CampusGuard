@@ -5,20 +5,32 @@ import { weeklyDuties } from './weekly-duty-template.ts'
 export type DutySelection = Pick<Person,'id'|'name'|'designation'>
 export type WeeklyDraftDuty = (typeof weeklyDuties)[number] & {personnel?:DutySelection}
 export type WeeklyPeriod = {start:string;end:string}
-export const weeklyStatuses=['Draft','Pending Approval','Returned for Revision','Published'] as const
+export const weeklyStatuses=['Draft','Finalized'] as const
 export const weeklyDocumentCode='UNC-FM-SO-09'
 export type WeeklyStatus=typeof weeklyStatuses[number]
 export type WeeklySnapshot=WeeklyPeriod & {duties:WeeklyDraftDuty[];controlNumber:typeof weeklyDocumentCode}
-type WeeklyHistoryEntry={revision:number;at:string;actor:{accountId:string;personId:string;name:string}}&(
+type LegacyWeeklyHistoryEntry={revision:number;at:string;actor:{accountId:string;personId:string;name:string}}&(
   |{status:'Pending Approval';snapshot:WeeklySnapshot}
   |{status:'Returned for Revision';reason:string}
   |{status:'Published';snapshot:WeeklySnapshot;acknowledgedVacancies:number[]})
-export type WeeklyDraft = WeeklyPeriod & {id:string;updatedAt:string;duties:WeeklyDraftDuty[];status?:WeeklyStatus;revision?:number;history?:WeeklyHistoryEntry[]}
+type Finalization={revision:number;at:string;actor:{accountId:string;personId:string;name:string};snapshot:WeeklySnapshot}
+export type WeeklyDraft = WeeklyPeriod & {id:string;updatedAt:string;duties:WeeklyDraftDuty[];status?:WeeklyStatus;revision?:number;history?:LegacyWeeklyHistoryEntry[];finalization?:Finalization}
 export type WeeklyDraftInput=Pick<WeeklyDraft,'id'|'start'|'end'|'duties'> & {expectedRevision?:number}
-export type WeeklyTransition={id:string;expectedRevision:number}&(
-  |{kind:'submit'}|{kind:'return';reason:string}|{kind:'publish';acknowledgeVacancies:boolean})
+export type StoredWeeklyDraft=Omit<WeeklyDraft,'status'>&{status?:WeeklyStatus|LegacyWeeklyHistoryEntry['status']}
+export function migrateWeeklyDraft({status,...record}:StoredWeeklyDraft):WeeklyDraft{
+  if(status==='Published'){
+    const previous=record.history?.findLast(entry=>entry.status==='Published')
+    const snapshot=previous?.snapshot
+    const usable=validWeeklySnapshot(snapshot)
+    const period=usable?{start:usable.start,end:usable.end}:{}
+    const duties=usable?.duties??record.duties
+    return {...record,...period,duties,status:'Finalized',
+      finalization:previous?{revision:previous.revision,at:previous.at,actor:previous.actor,snapshot:previous.snapshot}:undefined}
+  }
+  return {...record,status:status==='Finalized'?'Finalized':'Draft'}
+}
 export const weeklyStatus=(draft:WeeklyDraft)=>draft.status??'Draft'
-export const weeklyEditable=(draft:WeeklyDraft)=>weeklyStatus(draft)==='Draft'||weeklyStatus(draft)==='Returned for Revision'
+export const weeklyEditable=(draft:WeeklyDraft)=>weeklyStatus(draft)==='Draft'
 
 export function snapshotWeeklySchedule({start,end,duties}:WeeklyDraft):WeeklySnapshot{
   return structuredClone({start,end,duties,controlNumber:weeklyDocumentCode})
@@ -28,13 +40,21 @@ export function validWeeklyPeriod(period:WeeklyPeriod){
   return isReportDate(period.start)&&isReportDate(period.end)&&period.start<=period.end
 }
 
+export function validWeeklySnapshot(snapshot?:WeeklySnapshot){
+  if(snapshot&&validWeeklyPeriod(snapshot)&&snapshot.controlNumber===weeklyDocumentCode&&
+    Array.isArray(snapshot.duties)&&snapshot.duties.length===weeklyDuties.length&&weeklyDuties.every((duty,index)=>{
+      const row=snapshot.duties[index]
+      return row?.number===duty.number&&row.start===duty.start&&row.end===duty.end
+    }))return snapshot
+}
+
 export function overlappingDrafts(drafts:readonly WeeklyDraft[],period:WeeklyPeriod,editingId?:string){
   return validWeeklyPeriod(period)?drafts.filter(draft=>draft.id!==editingId&&draft.start<=period.end&&period.start<=draft.end):[]
 }
 
 export function previousWeeklyDraft(drafts:readonly WeeklyDraft[],start:string,editingId?:string){
   if(!isReportDate(start))return
-  return drafts.filter(draft=>draft.id!==editingId&&draft.end<start)
+  return drafts.filter(draft=>draft.id!==editingId&&draft.end<start&&(weeklyEditable(draft)||validWeeklySnapshot(draft.finalization?.snapshot)))
     .sort((a,b)=>b.end.localeCompare(a.end)||b.updatedAt.localeCompare(a.updatedAt)||a.id.localeCompare(b.id))[0]
 }
 
@@ -85,13 +105,13 @@ export function weeklyAssignmentConflicts(period:WeeklyPeriod,duties:readonly We
   return {internal,between}
 }
 
-export function weeklyApprovalIssues(schedule:WeeklyPeriod&{duties:readonly WeeklyDraftDuty[]},id:string,drafts:readonly WeeklyDraft[],people:readonly Pick<Person,'id'|'status'>[]){
-  const published=drafts.filter(row=>weeklyStatus(row)==='Published')
+export function weeklyFinalizationIssues(schedule:WeeklyPeriod&{duties:readonly WeeklyDraftDuty[]},id:string,drafts:readonly WeeklyDraft[],people:readonly Pick<Person,'id'|'status'>[]){
+  const finalized=drafts.filter(row=>weeklyStatus(row)==='Finalized').map(row=>({...row,...validWeeklySnapshot(row.finalization?.snapshot)}))
   const active=new Set(people.filter(person=>person.status==='Active').map(person=>person.id))
   const unavailable=schedule.duties.filter(duty=>duty.personnel&&!active.has(duty.personnel.id))
   const vacancies=schedule.duties.filter(duty=>!duty.personnel)
-  const coverageOverlaps=overlappingDrafts(published,schedule,id)
-  const conflicts=weeklyAssignmentConflicts(schedule,schedule.duties,published,id)
+  const coverageOverlaps=overlappingDrafts(finalized,schedule,id)
+  const conflicts=weeklyAssignmentConflicts(schedule,schedule.duties,finalized,id)
   const blocked=!validWeeklyPeriod(schedule)||!!(unavailable.length||coverageOverlaps.length||conflicts.internal.length||conflicts.between.length)
   return {blocked,unavailable,vacancies,coverageOverlaps,conflicts}
 }

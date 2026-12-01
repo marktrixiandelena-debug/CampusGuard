@@ -1,14 +1,14 @@
 import type { Person } from '../../data/data.ts'
 import { isReportDate } from '../reporting/reporting.ts'
 import { campusDateTime } from '../visitors/visitor-data.ts'
-import { ownPublishedDutySchedules, publishedDuties } from './deployment.ts'
-import type { PublishedDuty, PublishedDutySchedule } from './deployment.ts'
+import { ownFinalizedDutySchedules, finalizedDuties } from './deployment.ts'
+import type { FinalizedDuty, FinalizedDutySchedule } from './deployment.ts'
 import type { DutySelection } from './weekly-draft.ts'
 import { formatDutyTour } from './weekly-duty-template.ts'
 
 type Actor = {accountId:string;personId:string;name:string}
 export type TimeWindow = {startAt:number;endAt:number}
-export type DutyReference = Pick<PublishedDuty,'id'|'scheduleId'|'date'> & {number:number;name:string}
+export type DutyReference = Pick<FinalizedDuty,'id'|'scheduleId'|'date'> & {number:number;name:string}
 type Decision = {at:number;actor:Actor} & (
   {kind:'approve';personnel:DutySelection} | {kind:'reject'|'cancel';reason:string})
 export type Reassignment = TimeWindow & {
@@ -18,7 +18,7 @@ export type Reassignment = TimeWindow & {
 export type ReassignmentRequest = TimeWindow & {sourceId:string;destinationId:string;date:string;reason:string}
 export type ReassignmentChange = ({kind:'request'} & ReassignmentRequest) |
   {kind:'approve';id:string;acknowledgeVacancy:boolean} | {kind:'reject'|'cancel';id:string;reason:string}
-export type EffectiveDuty = PublishedDuty & TimeWindow & {
+export type EffectiveDuty = FinalizedDuty & TimeWindow & {
   personnel:DutySelection|undefined; reassignment?:{id:string;kind:'source'|'destination'}
 }
 type DutyQuery = {at?:number;personId?:string;limit?:number}
@@ -33,11 +33,11 @@ export function coverageInstant(date:string,time:string,exact?:string|null){
   const precision=time.length===5?60_000:1000
   return Math.floor(parsed/precision)===base/precision?parsed:base
 }
-export const dutyWindow=(row:PublishedDuty):TimeWindow=>({
+export const dutyWindow=(row:FinalizedDuty):TimeWindow=>({
   startAt:campusInstant(row.date,row.duty.start),endAt:campusInstant(row.endDate,row.duty.end),
 })
 export const windowsOverlap=(a:TimeWindow,b:TimeWindow)=>a.startAt<b.endAt&&b.startAt<a.endAt
-const dutyRef=(row:PublishedDuty):DutyReference=>
+const dutyRef=(row:FinalizedDuty):DutyReference=>
   ({id:row.id,scheduleId:row.scheduleId,date:row.date,number:row.duty.number,name:row.duty.name})
 
 function approvedWindow(record:Reassignment){
@@ -58,7 +58,7 @@ export function reassignmentStatus(record:Reassignment,at:number){
 }
 
 type ReassignmentInputs={
-  schedules:readonly PublishedDutySchedule[]; reassignmentRecords:readonly Reassignment[]; people:readonly Person[]
+  schedules:readonly FinalizedDutySchedule[]; reassignmentRecords:readonly Reassignment[]; people:readonly Person[]
 }
 export function validateReassignment(request:Omit<ReassignmentRequest,'reason'>,{schedules,reassignmentRecords,people}:ReassignmentInputs,now:number){
   if(![request.startAt,request.endAt].every(at=>Number.isSafeInteger(at)&&Number.isFinite(new Date(at).getTime()))||
@@ -70,11 +70,11 @@ export function validateReassignment(request:Omit<ReassignmentRequest,'reason'>,
   const endDate=campusDateTime(new Date(request.endAt-1)).date
   if(request.date!==date&&request.date!==endDate)return 'Select a date touched by the reassignment window.'
   if(request.endAt-request.startAt>24*60*60*1000)return 'The reassignment must fit within both selected duties.'
-  const duties=publishedDuties(schedules,date,endDate)
+  const duties=finalizedDuties(schedules,date,endDate)
   const source=duties.find(row=>row.id===request.sourceId)
   const destination=duties.find(row=>row.id===request.destinationId)
-  if(!source||!destination||source.id===destination.id)return 'Select two different Published duty occurrences.'
-  const contains=(row:PublishedDuty)=>{
+  if(!source||!destination||source.id===destination.id)return 'Select two different Finalized duty occurrences.'
+  const contains=(row:FinalizedDuty)=>{
     const window=dutyWindow(row)
     return window.startAt<=request.startAt&&request.endAt<=window.endAt
   }
@@ -85,7 +85,7 @@ export function validateReassignment(request:Omit<ReassignmentRequest,'reason'>,
     return 'The destination already has an active assignee.'
   const remaining={startAt:Math.max(request.startAt,now),endAt:request.endAt}
   if(duties.some(row=>row.id!==source.id&&row.duty.personnel?.id===person.id&&windowsOverlap(dutyWindow(row),remaining)))
-    return 'The person has another Published duty during this window.'
+    return 'The person has another Finalized duty during this window.'
   const refs=new Set([source.id,destination.id])
   if(reassignmentRecords.some(record=>{
     const approved=approvedWindow(record)
@@ -95,7 +95,7 @@ export function validateReassignment(request:Omit<ReassignmentRequest,'reason'>,
   return {source:dutyRef(source),destination:dutyRef(destination),personnel:{id:person.id,name:person.name,designation:person.designation}}
 }
 
-export function effectiveDutyWindows(schedules:readonly PublishedDutySchedule[],reassignments:readonly Reassignment[],from:string,to:string,
+export function effectiveDutyWindows(schedules:readonly FinalizedDutySchedule[],reassignments:readonly Reassignment[],from:string,to:string,
   {at,personId,limit=Infinity}:DutyQuery={}):EffectiveDuty[]{
   const dayStart=campusInstant(from,'00:00'),dayEnd=campusInstant(to,'23:59:59')+1000
   if(!Number.isFinite(dayStart)||!Number.isFinite(dayEnd)||dayStart>=dayEnd)return []
@@ -103,15 +103,15 @@ export function effectiveDutyWindows(schedules:readonly PublishedDutySchedule[],
     const window=approvedWindow(record)
     return window?[{record,window}]:[]
   })
-  const own=personId?ownPublishedDutySchedules(schedules,personId):schedules
-  const rows=publishedDuties(own,from,to,'',limit+approved.length)
+  const own=personId?ownFinalizedDutySchedules(schedules,personId):schedules
+  const rows=finalizedDuties(own,from,to,'',limit+approved.length)
   if(personId){
     const ids=new Set(rows.map(row=>row.id))
     for(const {record,window} of approved){
       if(record.personnel.id!==personId||ids.has(record.destination.id)||!windowsOverlap(window,{startAt:dayStart,endAt:dayEnd}))continue
       const target=schedules.find(schedule=>schedule.id===record.destination.scheduleId)
       if(!target)continue
-      const incoming=publishedDuties([target],record.destination.date,record.destination.date)
+      const incoming=finalizedDuties([target],record.destination.date,record.destination.date)
         .find(row=>row.id===record.destination.id)
       if(incoming){rows.push(incoming);ids.add(incoming.id)}
     }

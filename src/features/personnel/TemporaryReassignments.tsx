@@ -3,8 +3,8 @@ import { useDemo } from '../../app/store'
 import { Badge, Field, Footer, Modal, Panel } from '../../shared/ui/ui'
 import { hasPermission } from '../auth/auth-data'
 import { campusDateTime } from '../visitors/visitor-data'
-import { publishedDuties, rfidEntranceGate } from './deployment'
-import type { PublishedDuty } from './deployment'
+import { finalizedDuties, rfidEntranceGate } from './deployment'
+import type { FinalizedDuty } from './deployment'
 import { campusInstant, dutyWindow, reassignmentStatus, windowsOverlap } from './reassignment'
 import type { Reassignment } from './reassignment'
 import { formatDutyTour } from './weekly-duty-template'
@@ -21,7 +21,7 @@ function parseLocal(value:string){
   const [date='',time='']=value.split('T')
   return campusInstant(date,time)
 }
-const dutyLabel=(row:PublishedDuty)=>`${row.duty.name} · ${formatDutyTour(row.duty)} · ${row.date}`
+const dutyLabel=(row:FinalizedDuty)=>`${row.duty.name} · ${formatDutyTour(row.duty)} · ${row.date}`
 
 export default function TemporaryReassignments(){
   const db=useDemo()
@@ -53,7 +53,7 @@ function RequestForm({close}:{close:()=>void}){
   const [start,setStart]=useState('')
   const [end,setEnd]=useState('')
   const [error,setError]=useState('')
-  const rows=publishedDuties(db.publishedSchedules,day,day)
+  const rows=finalizedDuties(db.finalizedSchedules,day,day)
   const active=new Set(db.people.filter(person=>person.status==='Active').map(person=>person.id))
   const sources=rows.filter(row=>!!row.duty.personnel&&active.has(row.duty.personnel.id)&&dutyWindow(row).endAt>db.campusNow)
   const source=sources.find(row=>row.id===from)
@@ -69,7 +69,7 @@ function RequestForm({close}:{close:()=>void}){
     setStart(localInput(Math.max(a.startAt,b.startAt,db.campusNow)))
     setEnd(localInput(Math.min(a.endAt,b.endAt)))
   }
-  return <Modal title="Request Temporary Reassignment" subtitle="Move one person between two Published duties. Use Manila time." close={close}>{dismiss=>
+  return <Modal title="Request Temporary Reassignment" subtitle="Move one person between two Finalized duties. Use Manila time." close={close}>{dismiss=>
     <form onSubmit={event=>{
       event.preventDefault()
       const reason=String(new FormData(event.currentTarget).get('reason')??'')
@@ -109,7 +109,7 @@ function ReviewRequest({record,close}:{record:Reassignment;close:()=>void}){
   const status=reassignmentStatus(record,db.campusNow)
   const [action,setAction]=useState<'approve'|'reject'|'cancel'>('approve')
   const [error,setError]=useState('')
-  const rows=publishedDuties(db.publishedSchedules,record.source.date<record.destination.date?record.source.date:record.destination.date,
+  const rows=finalizedDuties(db.finalizedSchedules,record.source.date<record.destination.date?record.source.date:record.destination.date,
     record.source.date>record.destination.date?record.source.date:record.destination.date)
   const source=rows.find(row=>row.id===record.source.id)
   const destination=rows.find(row=>row.id===record.destination.id)

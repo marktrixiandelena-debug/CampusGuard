@@ -1,69 +1,77 @@
 import { useEffect, useRef, useState } from 'react'
-import { Activity, CalendarDays, Home, UserRound } from 'lucide-react'
+import { Activity, ArrowLeft, CalendarDays, ChevronRight, ClipboardPenLine, KeyRound, BookOpen, LogOut, UserRound, UserRoundPlus } from 'lucide-react'
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { useDemo } from '../../app/store'
 import { dateLabel } from '../../data/data'
 import { useCampusMinute } from '../../shared/hooks/useCampusDate'
-import { Badge, Footer, Heading, Modal, Panel, Select } from '../../shared/ui/ui'
+import { Footer, Modal, Select } from '../../shared/ui/ui'
 import { canUseGate } from '../auth/auth-data'
-import { campusDateTime, visitorPeriodMatches } from '../visitors/visitor-data'
+import { canCheckOut, campusDateTime, visitorPeriodMatches } from '../visitors/visitor-data'
 import { effectiveDutyTour } from '../personnel/reassignment'
 import { shiftReportDate } from '../reporting/reporting'
 import './guard-workspace.css'
 
-const tabs=[
-  {label:'Home',path:'/dashboard',icon:Home},
-  {label:'My Duty',path:'/my-duty',icon:CalendarDays},
-  {label:'Activity',path:'/my-activity',icon:Activity},
-  {label:'Account',path:'/my-account',icon:UserRound},
-]
+const pageTitles:Record<string,string>={
+  '/my-duty':'My Duty','/my-activity':'Activity','/my-account':'Account','/my-incidents':'My Reports',
+  '/incident-reports':'Prepare Reports','/help':'Help & Guide','/visitors':'Visitors Inside',
+}
 
 export function GuardShell(){
-  const {currentUser}=useDemo(),{pathname,state}=useLocation()
+  const {pathname:route,search,state}=useLocation()
+  const pathname=route.replace(/\/+$/,'')
+  const navigate=useNavigate()
   const main=useRef<HTMLElement>(null)
-  const currentTab=tabs.find(tab=>tab.path===pathname)??tabs[pathname==='/help'?3:0]
+  const home=pathname==='/dashboard'
+  const newEntry=new URLSearchParams(search).get('action')==='new'
+  const title=home?'Home':newEntry&&pathname==='/visitors'?'Register Visitor':
+    newEntry&&pathname==='/my-incidents'?'Report Incident':pageTitles[pathname]??'CampusGuard'
   useEffect(()=>{
-    document.title='CampusGuard | '+({'/my-incidents':'My Reports','/visitors':'Gate & Visitor','/help':'Help & Guide'}[pathname]??currentTab.label)
+    document.title='CampusGuard | '+title
     window.scrollTo(0,0)
-    if(!document.querySelector('dialog[open]'))main.current?.focus({preventScroll:true})
-  },[pathname,currentTab.label])
+    main.current?.focus({preventScroll:true})
+  },[pathname,title])
+  const back=()=>state?.guardFrom?navigate(-1):navigate(
+    ['/my-duty','/my-activity','/help'].includes(pathname)?'/my-account':'/dashboard',{replace:true})
   return <div className="guard-shell">
     <a className="skip-link" href="#main-content">Skip to main content</a>
-    <header className="guard-header"><strong>CampusGuard</strong><div className="identity"><strong>{currentUser?.name}</strong><small>Security Guard</small></div></header>
+    <header className="guard-header">
+      {home?<><strong>CampusGuard</strong><Link to="/my-account" state={{guardFrom:true}} aria-label="Account"><UserRound size={20}/></Link></>:
+        <><button type="button" aria-label="Back" onClick={back}><ArrowLeft size={20}/></button><h1>{title}</h1></>}
+    </header>
     <main id="main-content" ref={main} tabIndex={-1}>
       {state?.accessDenied&&<p className="route-notice" role="status">Your account does not have access to that page.</p>}
-      {state?.gateDutyRequired&&!currentUser?.gates.length&&<p className="route-notice" role="status">Visitor actions require an active published RFID entrance duty. Contact the Security Head for assistance.</p>}
+      {state?.gateDutyRequired&&<p className="route-notice" role="status">Visitor access is unavailable outside your gate duty.</p>}
       <Outlet/>
     </main>
-    <nav className="guard-nav" aria-label="Guard workspace"><div>{tabs.map(({label,path,icon:Icon})=>
-      <Link key={path} to={path} aria-current={currentTab.path===path?'page':undefined}>
-        <Icon size={20} aria-hidden="true"/><span>{label}</span>
-      </Link>)}</div></nav>
   </div>
 }
 
 export default function GuardDashboard(){
-  const {currentUser}=useDemo(),location=useLocation()
-  const gates=currentUser?.gates??[]
-  const canRegister=gates.some(gate=>canUseGate(currentUser,gate))
-  const canCheckOut=gates.some(gate=>canUseGate(currentUser,gate,'visitors.checkOut'))
+  const {currentUser,currentDuty,visits}=useDemo(),location=useLocation()
+  const {date}=useCampusMinute()
+  const gate=currentUser?.gates[0]??''
+  const canRegister=canUseGate(currentUser,gate)
+  const canCheckout=canUseGate(currentUser,gate,'visitors.checkOut')
+  const fromHome={guardFrom:true}
   if(location.hash==='#my-duties')return <Navigate to="/my-duty" replace/>
   return <section className="guard-dashboard">
-    <Heading title="My Security Dashboard" subtitle={`Welcome, ${currentUser?.name}.`}/>
-    <div className="guard-home-actions">
-      <Link className="primary" to="/my-incidents?action=new">Report Incident</Link>
-      <Link className="outline" to="/my-incidents">My Reports</Link>
-    </div>
-    <Panel title="Visitor access">
-      <div className="guard-panel-body">
-        <p>{gates.length?'Authorized gates: '+gates.join(', '):'Visitor actions are available during your published RFID entrance duty.'}</p>
-        {(canRegister||canCheckOut)&&<div className="guard-home-actions">
-          {canRegister&&<Link className="outline" to="/visitors?action=new">Register Visitor</Link>}
-          {canCheckOut&&<Link className="outline" to="/visitors?period=All&status=Inside">Check Out Visitor</Link>}
-          <Link className="text-button" to="/visitors">View Visitor Records</Link>
-        </div>}
-      </div>
-    </Panel>
+    <h1>Home</h1>
+    <p className="muted">{new Intl.DateTimeFormat('en-US',{weekday:'long',month:'long',day:'numeric',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z'))}</p>
+    <section className="guard-assignment">
+      <h2>Current Assignment</h2>
+      {currentDuty?<><strong>{currentDuty.duty.name}</strong><p>{effectiveDutyTour(currentDuty)}</p><small>? Scheduled duty</small></>:<p>No current assignment</p>}
+    </section>
+    {(canRegister||canCheckout)&&<section className="guard-home-actions">
+      <h2>Visitor Access</h2>
+      {canRegister&&<Link className="primary" to="/visitors?action=new" state={fromHome}><UserRoundPlus size={17} aria-hidden="true"/>Register Visitor</Link>}
+      {canCheckout&&<><Link className="outline" to="/visitors" state={fromHome}><LogOut size={17} aria-hidden="true"/>Check Out Visitor</Link>
+        <Link className="guard-count" to="/visitors" state={fromHome}>Visitors Inside <span>{visits.filter(canCheckOut).length}<ChevronRight size={16}/></span></Link></>}
+    </section>}
+    <section className="guard-home-actions">
+      <h2>Incident Reporting</h2>
+      <Link className="outline" to="/my-incidents?action=new" state={fromHome}><ClipboardPenLine size={17} aria-hidden="true"/>Report Incident</Link>
+      <Link to="/my-incidents" state={fromHome}>View My Reports</Link>
+    </section>
   </section>
 }
 
@@ -81,26 +89,21 @@ export function GuardDuty(){
   const to=period==='This Week'?shiftReportDate(today,6-weekday):period==='All Dates'?'9999-12-31':today
   const duties=legacy?[]:getEffectiveDuties(from,to,{limit:limit+1})
   return <>
-    <Heading title="My Duty" subtitle={legacy?'Your legacy assignment records · Asia/Manila':'Published duties and approved temporary moves · Asia/Manila'}/>
     <div className="page-heading-actions">
       <Select label="Duty source" options={['Effective duties','Legacy history']} value={source}
         change={value=>{setSource(value);setPeriod(value==='Legacy history'?'All Dates':'This Week');setLimit(20)}}/>
       <Select label="Duty dates" options={['Today','This Week','All Dates']} value={period} change={value=>{setPeriod(value);setLimit(20)}}/>
     </div>
-    <p className="muted">{legacy?'Legacy records are kept for reference.':'Currently on duty means your effective duty window is open. Attendance is unverified.'}</p>
     {legacy?legacyDuties.length?<ul className="guard-records" aria-label="Legacy duty history">{legacyDuties.map(duty=>
-      <li key={duty.id} className={duty.date===today?'guard-duty-today':undefined}>
+      <li key={duty.id}>
         <h2>{duty.location}</h2><p>{dateLabel(duty.date)} · {duty.start}–{duty.end}{duty.end<duty.start?' · Ends next day':''}</p>
-        <Badge value="Legacy record"/>
       </li>)}</ul>:<p className="empty">No legacy assignments for this period.</p>:
       duties.length?<ul className="guard-records" aria-label="Effective duties">{duties.slice(0,limit).map(row=>{
         const {id,duty,startAt,endAt}=row
         const date=campusDateTime(new Date(startAt)).date,endDate=campusDateTime(new Date(endAt)).date
-        const scheduledToday=date<=today&&today<=endDate
-        return <li key={id} className={scheduledToday?'guard-duty-today':undefined}>
+        const current=startAt<=campusNow&&campusNow<endAt
+        return <li key={id} className={current?'guard-duty-today':undefined} aria-current={current||undefined}>
           <h2>{duty.name}</h2><p>{dateLabel(date)} · {effectiveDutyTour(row)}{date!==endDate&&` · Ends ${dateLabel(endDate)}`}</p>
-          {row.reassignment&&<Badge value="Temporary reassignment"/>}
-          {scheduledToday&&<Badge value={startAt<=campusNow&&campusNow<endAt?'Currently on duty':'Scheduled today'}/>}
         </li>
       })}</ul>:<p className="empty">No effective duties for this period.</p>}
     {duties.length>limit&&<button className="outline" onClick={()=>setLimit(limit+20)}>Show more</button>}
@@ -108,14 +111,12 @@ export function GuardDuty(){
 }
 
 export function GuardActivity(){
-  const {guardActivity:events}=useDemo()
+  const {operationalActivity:events}=useDemo()
   const [limit,setLimit]=useState(20)
   return <>
-    <Heading title="Activity" subtitle="Your recorded incident submissions and visitor transactions."/>
     {events.length?<ul className="guard-records" aria-label="Your activity">{events.slice(0,limit).map(event=>{
-      const {date,time}=campusDateTime(new Date(event.at))
-      return <li key={event.key}><h2>{event.label}</h2><p>{event.reference}{event.gate&&` · ${event.gate}`}</p>
-        <time dateTime={event.at}>{dateLabel(date)} · {time} (Asia/Manila)</time>
+      return <li key={event.id}><h2>{event.event}</h2><p>{event.reference}</p>
+        {event.date?<time dateTime={event.at}>{dateLabel(event.date)}{event.time&&` · ${event.time}`}</time>:<small>Time not recorded</small>}
       </li>
     })}</ul>:<p className="empty">No activity recorded under your account yet.</p>}
     {events.length>limit&&<button className="outline" onClick={()=>setLimit(limit+20)}>Show more</button>}
@@ -131,16 +132,13 @@ export function GuardAccount(){
   const profile=people.find(person=>person.id===currentUser?.personId)
   useEffect(()=>{if(result&&!result.ok)form.current?.querySelector<HTMLInputElement>('[aria-invalid=true]')?.focus()},[result])
   return <>
-    <Heading title="Account" subtitle="Your work profile and sign-in settings."/>
-    {profile&&<Panel title="My Work Profile"><dl className="guard-profile guard-panel-body">
-      {Object.entries({'Name':profile.name,'UNC ID Number':profile.uncId,'Position':profile.position,
-        'Designation':profile.designation||'Not specified','Organizational responsibility':profile.organizationalResponsibility||'None',
-        'Personnel status':profile.status}).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-    </dl></Panel>}
-    <div className="guard-home-actions">
-      <button type="button" className="outline" onClick={()=>{setRequest('');setOpen(true)}}>Change PIN</button>
-      <Link className="outline" to="/help">Help &amp; Guide</Link>
-      <button type="button" className="outline" aria-label="Secure Logout" onClick={()=>{logout();navigate('/login',{replace:true})}}>Secure Logout</button>
+    {profile&&<div className="guard-profile"><UserRound size={24} aria-hidden="true"/><strong>{profile.name}</strong><span>{profile.uncId}</span></div>}
+    <div className="guard-menu">
+      <Link to="/my-duty" state={{guardFrom:true}}><CalendarDays size={17}/>My Duty<ChevronRight size={16}/></Link>
+      <Link to="/my-activity" state={{guardFrom:true}}><Activity size={17}/>Activity<ChevronRight size={16}/></Link>
+      <button type="button" onClick={()=>{setRequest('');setOpen(true)}}><KeyRound size={17}/>Change PIN<ChevronRight size={16}/></button>
+      <Link to="/help" state={{guardFrom:true}}><BookOpen size={17}/>Help &amp; Guide<ChevronRight size={16}/></Link>
+      <button type="button" aria-label="Secure Logout" onClick={()=>{logout();navigate('/login',{replace:true})}}><LogOut size={17}/>Logout<ChevronRight size={16}/></button>
     </div>
     {open&&<Modal title="Change PIN" subtitle="Use six digits. You’ll sign in again after saving." close={()=>setOpen(false)}>{dismiss=>
       <form ref={form} noValidate onInput={()=>setRequest('')} onSubmit={event=>{
