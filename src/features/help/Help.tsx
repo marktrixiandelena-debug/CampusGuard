@@ -22,31 +22,31 @@ function helpTopics(user:SessionUser|null,demoMode:boolean):Topic[]{
   const deployment=hasPermission(user,'deployment.read')
   return [
     {id:'start',icon:LayoutDashboard,label:'Start your day',description:'Open your workspace',title:ownDuties?'Start your guard shift':'Start your day',
-      stages:overview?['Review alerts','Open records','Check duty']:ownDuties?['Open your dashboard','Check duties','View your profile']:['Open your dashboard','View personnel','Open an operational workspace'],
+      stages:overview?['Review alerts','Open records','Check duty']:ownDuties?['Home','My Duty','Activity','Account']:['Open your dashboard','View personnel','Open an operational workspace'],
       steps:overview?['Open Dashboard and review the items needing attention.','Select an alert to review its related records.','Open Personnel Assignments to review planned deployment by date and time.']:
-        ownDuties?['Review your authorized gates and visitor summary.','Review My Assigned Duties. The list shows your own scheduled assignments.','Find your UNC ID and work details under My Work Profile.']:
+        ownDuties?['Open Home to report an incident, view My Reports, or manage visitors at authorized gates.','Open My Duty to review published duty windows or switch to Legacy history. Attendance is unverified.','Open Activity to see your own submissions and visitor transactions.','Open Account to view your work profile, change your PIN, or sign out.']:
         ['Open Dashboard and use the navigation for your workspaces.','Open Personnel to view the directory and read-only work profiles.','Open Duty Schedule, Gate & Visitor, or Lost & Found for the next task.'],
-      links:[{label:ownDuties?'Open my dashboard':'Open Dashboard',to:'/dashboard'},
+      links:[{label:ownDuties?'Open Home':'Open Dashboard',to:'/dashboard'},
         ...(deployment?[{label:'Open Personnel Assignments',to:personnelAssignmentsPath}]:hasPermission(user,'personnel.read')?[{label:'Open Personnel',to:'/personnel'}]:[])]},
-    ...(canAccessPath(user,'/visitors')?[{id:'visitors',icon:DoorOpen,label:monitor?'Monitor gate activity':'Visitor entry & exit',
+    ...(canAccessPath(user,'/visitors')||ownDuties?[{id:'visitors',icon:DoorOpen,label:monitor?'Monitor gate activity':'Visitor entry & exit',
       description:monitor?'Review both gates':visitAccess?'Register, find, and check out':'Review your gate access',
       title:monitor?'Monitor entry and exit records':visitAccess?'Register, find, and check out visitors':'Check your visitor access',
       stages:monitor?['Open Access History','Filter visits','Review details']:visitAccess?['Find or register','Verify and check in','Find visit','Confirm departure','Review details']:['Check your gates','Get help'],
       steps:monitor?['Open Gate & Visitor to monitor both gates.','Filter by gate, outcome, or period, or search by visit reference.','Open View to see the visit reference, entry and exit information, and status.']:
-        visitAccess?['Select Register Visitor, then choose New Visitor or Returning Visitor. Search by name and explicitly select the correct profile for a returning visitor.',
+        visitAccess?[ownDuties?'Select Returning Visitor and search by exact full name. Use the matched profile only after checking the visitor’s presented ID.':'Select Register Visitor, then choose New Visitor or Returning Visitor. Search by name and select the correct profile.',
         'Review the visitor’s identity, enter the purpose, choose a gate, and record whether an ID was deposited. Verify the presented ID before confirming check-in.',
         'Use Access History to find the visit. Today uses the Asia/Manila date.','Select Check Out when the visitor departs. Choose an authorized exit gate and mark the ID returned only if it was handed back.',
         'Use View details to review the visit and ID custody. Recorded exits can remain visible when the corresponding entry is within your gate scope.']:
-        ['Review Authorized gates on your dashboard. With no assigned gates, visitor records and transaction controls are unavailable.','Contact the Security Head for a gate access change.'],
+        ['Check My Duty for your published RFID entrance shift. Visitor actions appear on Home during that duty.','Contact the Security Head if you need help with gate transactions.'],
       note:monitor?'The monitoring view shows redacted visit records.':ownDuties&&visitAccess?
-        'Returning-visitor lookup covers profiles with visits entered through your authorized gates. Ask the Security Head for assistance with other profiles.':undefined,
+        'Exact name lookup can find returning visitors from either gate. Ask the Security Head about ambiguous identities, entries recorded at another gate, or departures through a gate you cannot use.':undefined,
       links:[{label:'Open Gate & Visitor',to:'/visitors'}]}]:[]),
-    ...(canRecordIncidents||canRecordOwn?[{id:'incidents',icon:ShieldAlert,label:canRecordOwn?'My Incidents':'Record an incident',
+    ...(canRecordIncidents||canRecordOwn?[{id:'incidents',icon:ShieldAlert,label:canRecordOwn?'My Reports':'Record an incident',
       description:canRecordOwn?'Submit and review your reports':'Add or update a case',title:canRecordOwn?'Submit an initial incident report':'Record or update an incident',
-      stages:canRecordOwn?['Open My Incidents','Enter details','Review your report']:['Open form','Enter details','Save or update'],
-      steps:canRecordOwn?['Open My Incidents and select Report Incident. You can report an incident regardless of gate access.','Enter the occurrence, location, and what happened. Attach an evidence photo if available. Your signed-in identity is recorded automatically.','Select Save Incident. Open your report to see the original submission, reference, submission time, and current operational status.']:
+      stages:canRecordOwn?['Open My Reports','Enter details','Review your report']:['Open form','Enter details','Save or update'],
+      steps:canRecordOwn?['From Home, select Report Incident. You can report an incident regardless of gate access.','Enter the occurrence, location, and what happened. Attach an evidence photo if available. Your signed-in identity is recorded automatically.','Select Save Incident. Open your report to see the original submission, reference, submission time, and current operational status.']:
         ['Open Incidents and select Record Incident.','Complete the required fields and select responding personnel where applicable.','Select Record Incident to save. To change an existing case, use Update Incident in its Actions menu.'],
-      links:[{label:canRecordOwn?'Open My Incidents':'Open Incidents',to:canRecordOwn?'/my-incidents':'/incidents'}]}]:[]),
+      links:[{label:canRecordOwn?'Open My Reports':'Open Incidents',to:canRecordOwn?'/my-incidents':'/incidents'}]}]:[]),
     ...(hasPermission(user,'lostFound.record')?[{id:'items',icon:PackageSearch,label:'Record an item',description:'Lost or found, with a photo',
       title:'Record a lost or found item',stages:['Choose type','Describe item','Add photo','Save record'],
       steps:['Open Lost & Found and select Record Item. Choose Lost or Found.','Enter the item location, description, and reporter details. Include distinguishing features.','Optionally attach a photo. Use the preview to replace or remove it.','Select Save Record or use Save & Prepare Form to save the report and its document. Eligible open, unverified reports can be corrected with Edit Report.'],
@@ -61,7 +61,9 @@ function helpTopics(user:SessionUser|null,demoMode:boolean):Topic[]{
     ...(hasPermission(user,'schedule.draft.write')?[{id:'schedule',icon:CalendarDays,label:'Prepare duty schedule',description:'Assign personnel and save a draft',title:'Prepare a weekly duty draft',
       stages:['Choose a period','Assign personnel','Preview and save'],
       steps:['Open Duty Schedule and choose Create Schedule.','Set the coverage dates and assign personnel to the predefined duties.','Preview the schedule and save the draft. Review any flagged historical assignments.'],
-      note:'A draft records planned duties and resets on refresh.',links:[{label:'Open Duty Schedule',to:'/personnel/duty-schedule'},...(deployment?[{label:'Open Personnel Assignments',to:personnelAssignmentsPath}]:[])]}]:[]),
+      note:hasPermission(user,'schedule.submit')?'Open the saved draft and select Submit for Approval. A returned schedule shows the Head’s reason.':
+        'Filter for Pending Approval to review submissions. Choose Return for Revision with a reason or Approve & Publish.',
+      links:[{label:'Open Duty Schedule',to:'/personnel/duty-schedule'},...(deployment?[{label:'Open Personnel Assignments',to:personnelAssignmentsPath}]:[])]}]:[]),
     ...(hasPermission(user,'reports.read')?[{id:'reports',icon:ChartNoAxesColumn,label:'Analytics & reports',description:'Review figures and previews',title:'View analytics and report previews',
       stages:['View analytics','Choose period','Preview report','Sample archive'],
       steps:['Open Analytics to select a date range and module and review the figures.','Open Reports, choose a reporting period and the records to include.','Select Preview Report to check the included modules and figures.','Open the Sample Report Archive to explore the available example previews.'],

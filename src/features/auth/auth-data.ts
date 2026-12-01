@@ -3,12 +3,12 @@ import type { Activity, Person, Visit } from '../../data/data.ts'
 export type UserRole='Security Head'|'Detachment Officer'|'Security Guard'
 export type Permission=
   |'dashboard.read'|'dashboard.overview'|'dashboard.ownDuties'|'help.read'
-  |'accounts.manage'|'reports.read'|'personnel.read'|'personnel.private.read'|'personnel.write'|'personnel.activity.read'
+  |'accounts.manage'|'account.pin.change'|'reports.read'|'personnel.read'|'personnel.private.read'|'personnel.write'|'personnel.activity.read'
   |'deployment.read'|'deployment.map.write'|'schedule.draft.read'|'schedule.draft.write'
   |'visitors.read'|'visitors.monitor'|'visitors.identity.lookup'|'visitors.identity.lookup.all'|'visitors.checkIn'|'visitors.checkOut'
   |'incidents.read'|'incidents.create'|'incidents.review'|'incidents.own.read'|'incidents.initial.create'|'incidents.prepareFormalReport'|'incidents.approveFormalReport'
   |'lostFound.read'|'lostFound.record'|'lostFound.edit'|'lostFound.documents.write'|'lostFound.match'|'lostFound.verify'|'lostFound.recover'|'lostFound.turnover.preview'|'lostFound.release'
-  |'schedule.approve'|'reassignment.request'|'reassignment.approve'
+  |'schedule.submit'|'schedule.approve'|'reassignment.request'|'reassignment.approve'
 export type AccountSummary={id:string;role:UserRole;personId:string;enabled:boolean;gates:string[];prepareFormalReport:boolean}
 export type MockAccount=AccountSummary & {credential:string}
 export type SessionUser={accountId:string;name:string;role:UserRole;personId:string;gates:string[];prepareFormalReport:boolean}
@@ -30,9 +30,9 @@ const permissions:Record<UserRole,readonly Permission[]>={
     'lostFound.read','lostFound.record','lostFound.edit','lostFound.documents.write','lostFound.match','lostFound.verify','lostFound.recover','lostFound.turnover.preview','lostFound.release',
     'schedule.approve','reassignment.approve',
   ],
-  'Detachment Officer':['dashboard.read','help.read','personnel.read','schedule.draft.read','schedule.draft.write','visitors.monitor','reassignment.request',
+  'Detachment Officer':['dashboard.read','help.read','personnel.read','schedule.draft.read','schedule.draft.write','schedule.submit','visitors.monitor','reassignment.request',
     'lostFound.read','lostFound.record','lostFound.edit','lostFound.documents.write','lostFound.match','lostFound.verify','lostFound.recover','lostFound.turnover.preview'],
-  'Security Guard':['dashboard.read','dashboard.ownDuties','help.read','visitors.read','visitors.identity.lookup','visitors.checkIn','visitors.checkOut','incidents.own.read','incidents.initial.create'],
+  'Security Guard':['dashboard.read','dashboard.ownDuties','account.pin.change','help.read','visitors.read','visitors.identity.lookup','visitors.checkIn','visitors.checkOut','incidents.own.read','incidents.initial.create'],
 }
 
 export function hasPermission(user:Pick<SessionUser,'role'|'prepareFormalReport'>|null,permission:Permission){
@@ -50,7 +50,7 @@ export function resolveSession(accounts:readonly AccountSummary[],sessionId:stri
   const person=people.find(row=>row.id===account?.personId)
   if(!account?.enabled||person?.status!=='Active'||!Object.hasOwn(permissions,account.role))return null
   return {accountId:account.id,name:person.name,role:account.role,personId:person.id,prepareFormalReport:account.prepareFormalReport,
-    gates:account.role==='Security Head'?[...securityGates]:account.role==='Security Guard'?account.gates.filter(gate=>securityGates.includes(gate)):[]}
+    gates:account.role==='Security Head'?[...securityGates]:[]}
 }
 
 export function canDeactivatePersonnel(accounts:readonly AccountSummary[],personId:string){
@@ -60,6 +60,7 @@ export function canDeactivatePersonnel(accounts:readonly AccountSummary[],person
 const routePermissions:Readonly<Record<string,Permission>>={
   '/dashboard':'dashboard.read','/visitors':'visitors.read','/help':'help.read','/analytics':'reports.read','/reports':'reports.read',
   '/incidents':'incidents.read','/my-incidents':'incidents.own.read','/lost-found':'lostFound.read','/accounts':'accounts.manage',
+  '/my-duty':'dashboard.ownDuties','/my-activity':'dashboard.ownDuties','/my-account':'dashboard.ownDuties',
   '/personnel':'personnel.read','/personnel/activity-history':'personnel.activity.read',
   '/personnel/assignments':'deployment.read','/personnel/campus-posts':'deployment.read','/personnel/duty-schedule/selected-shift':'deployment.read',
   '/personnel/duty-schedule':'schedule.draft.read','/personnel/duty-schedule/new':'schedule.draft.write',
@@ -68,7 +69,8 @@ const routePermissions:Readonly<Record<string,Permission>>={
 export function canAccessPath(user:SessionUser|null,path:string){
   const key=path.replace(/\/+$/,'')||'/'
   if(key==='/visitors'&&hasPermission(user,'visitors.monitor'))return true
-  const permission=routePermissions[key]??(/^\/personnel\/duty-schedule\/draft\/[^/]+$/.test(key)?'schedule.draft.write':undefined)
+  if(key==='/visitors'&&user?.role==='Security Guard')return user.gates.some(gate=>canUseGate(user,gate))
+  const permission=routePermissions[key]??(/^\/personnel\/duty-schedule\/draft\/[^/]+$/.test(key)?'schedule.draft.read':undefined)
   return !!permission&&hasPermission(user,permission)
 }
 
@@ -92,17 +94,19 @@ export function bootstrapHead(input:{name?:string;uncId?:string;password?:string
 }
 
 export type AccountChange=
-  |{kind:'create';role:'Detachment Officer'|'Security Guard';personId:string;credential:string;gates:string[]}
+  |{kind:'create';role:'Detachment Officer'|'Security Guard';personId:string;credential:string;gates?:string[]}
   |{kind:'access';accountId:string;gates:string[]}
   |{kind:'enabled';accountId:string;enabled:boolean}
   |{kind:'reset';accountId:string;credential:string;confirmation:string;currentCredential?:string}
   |{kind:'formalReport';accountId:string;granted:boolean}
 export type AuthResult={requestId:string;ok:boolean;message?:string;errors:Record<string,string>}
+export type PinChange={currentCredential:string;credential:string;confirmation:string}
 export type AuthState={accounts:MockAccount[];sessionId:string|null;sessionKey:string|null;result:AuthResult|null;activities:Activity[];demoMode:boolean}
 export type AuthAction=
   |{type:'login';requestId:string;uncId:string;credential:string;people:Person[]}
   |{type:'enter-demo';requestId:string;role:UserRole;people:Person[]}
   |{type:'logout'}
+  |{type:'change-pin';requestId:string;change:PinChange;people:Person[];date:string;time:string}
   |{type:'manage';requestId:string;newAccountId:string;change:AccountChange;people:Person[];date:string;time:string}
 
 export function authReducer(state:AuthState,action:AuthAction):AuthState{
@@ -131,23 +135,36 @@ export function authReducer(state:AuthState,action:AuthAction):AuthState{
     return fail()
   }
   const actor=resolveSession(state.accounts,state.sessionId,action.people)
-  if(!actor||!hasPermission(actor,'accounts.manage')){errors.form='Only the Security Head can manage accounts.';return fail()}
-  const change=action.change
+  if(!actor||!hasPermission(actor,action.type==='change-pin'?'account.pin.change':'accounts.manage')){
+    errors.form=action.type==='change-pin'?'PIN changes require an active Guard session.':'Only the Security Head can manage accounts.'
+    return fail()
+  }
   const finish=(account:MockAccount,event:string,message:string,detail='',invalidate=false)=>{
     const target=accountName(account,action.people)
     const activity:Activity={id:action.requestId,date:action.date,time:action.time,event,detail:[target,account.id,detail].filter(Boolean).join(' · '),
       actor:actor.name,actorId:actor.accountId,personId:actor.personId}
-    return {...state,accounts:change.kind==='create'?[...state.accounts,account]:state.accounts.map(row=>row.id===account.id?account:row),
+    return {...state,accounts:action.type==='manage'&&action.change.kind==='create'?[...state.accounts,account]:state.accounts.map(row=>row.id===account.id?account:row),
       sessionId:invalidate&&state.sessionId===account.id?null:state.sessionId,
       sessionKey:invalidate&&state.sessionId===account.id?null:state.sessionKey,
       result:{requestId:action.requestId,ok:true,message,errors:{}},activities:[activity,...state.activities]}
   }
-  if(change.kind==='create'||change.kind==='access'){
-    if(change.gates.some(gate=>!securityGates.includes(gate)))errors.gates='Choose valid authorized gates.'
+  if(action.type==='change-pin'){
+    const account=state.accounts.find(row=>row.id===actor.accountId)!
+    const {currentCredential,credential,confirmation}=action.change
+    if(currentCredential!==account.credential)errors.currentCredential='Enter your current PIN.'
+    const error=credentialError(account.role,credential)
+    if(error)errors.credential=error
+    if(!confirmation||confirmation!==credential)errors.confirmation='Confirm the new PIN.'
+    if(Object.keys(errors).length)return fail()
+    return finish({...account,credential},'Account PIN changed','PIN changed. Sign in again.','',true)
+  }
+  const change=action.change
+  if(change.kind==='access'||(change.kind==='create'&&change.gates?.length)){
+    errors.form='Guard gate access is determined by published RFID entrance duties.'
+    return fail()
   }
   if(change.kind==='create'){
     if(change.role!=='Detachment Officer'&&change.role!=='Security Guard')errors.role='Choose an available account role.'
-    if(change.role!=='Security Guard'&&change.gates.length)errors.gates='Only Guard accounts can be assigned gates.'
     const profile=action.people.find(person=>person.id===change.personId)
     if(profile?.status!=='Active'||!profile.uncId.trim()||action.people.filter(person=>person.uncId===profile.uncId).length!==1)
       errors.personId='Choose an active personnel profile with a unique UNC ID Number.'
@@ -157,12 +174,11 @@ export function authReducer(state:AuthState,action:AuthAction):AuthState{
     if(error)errors.credential=error
     if(Object.keys(errors).length)return fail()
     const account:MockAccount={id:action.newAccountId,role:change.role,personId:change.personId,enabled:true,credential:change.credential,
-      gates:[...new Set(change.gates)],prepareFormalReport:false}
+      gates:[],prepareFormalReport:false}
     return finish(account,'Account created',change.role+' account created.',change.role)
   }
   const account=state.accounts.find(row=>row.id===change.accountId)
   if(!account){errors.form='Select an existing account.';return fail()}
-  if(change.kind==='access'&&account.role!=='Security Guard')errors.form='Only Guard accounts can be assigned gates.'
   if(change.kind==='enabled'){
     if(account.role==='Security Head')errors.form='The bootstrap Head account must remain enabled.'
     else if(change.enabled&&!action.people.some(person=>person.id===account.personId&&person.status==='Active'))
@@ -178,10 +194,6 @@ export function authReducer(state:AuthState,action:AuthAction):AuthState{
   }
   if(Object.keys(errors).length)return fail()
   switch(change.kind){
-    case 'access': {
-      const gates=[...new Set(change.gates)]
-      return finish({...account,gates},'Account gate access updated','Authorized gates updated.',gates.join(', ')||'No authorized gates')
-    }
     case 'enabled':
       return finish({...account,enabled:change.enabled},change.enabled?'Account enabled':'Account disabled',
         change.enabled?'Account enabled.':'Account disabled.','',!change.enabled)

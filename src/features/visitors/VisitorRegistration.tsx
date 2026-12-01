@@ -14,6 +14,8 @@ export default function VisitorRegistration({initialGate,close,complete}:{initia
   const fullLookup=hasPermission(db.currentUser,'visitors.identity.lookup.all')
   const [form,setForm]=useState<CheckInInput>({firstName:'',middleName:'',lastName:'',idType:'',purpose:'',idDeposited:'',gate:initialGate,identityVerified:false})
   const [query,setQuery]=useState(''),[open,setOpen]=useState(false),[active,setActive]=useState(-1)
+  const [guardMatch,setGuardMatch]=useState<ReturnType<typeof db.lookupReturningVisitor>>()
+  const matchedProfile=guardMatch?.profile
   const [mode,setMode]=useState<'new'|'returning'|null>(null)
   const [pending,setPending]=useState('')
   const errors=pending&&db.visitorResult?.requestId===pending?db.visitorResult.errors:{}
@@ -52,15 +54,16 @@ export default function VisitorRegistration({initialGate,close,complete}:{initia
   }
   function resetSelection(nextQuery=''){
     if(submitting.current)return
+    db.clearReturningLookup(guardMatch?.token)
     setForm(old=>({firstName:'',middleName:'',lastName:'',idType:'',purpose:'',idDeposited:'',gate:old.gate,identityVerified:false}))
-    setQuery(nextQuery);setActive(-1);setPending('');setOpen(nextQuery.trim().length>=2)
+    setQuery(nextQuery);setGuardMatch(undefined);setActive(-1);setPending('');setOpen(nextQuery.trim().length>=2)
   }
   function chooseMode(value:typeof mode){
     if(submitting.current)return
     resetSelection();setMode(value)
   }
-  function select(profile:VisitorProfile){
-    setForm(old=>({...old,profileId:profile.id,firstName:profile.firstName,middleName:profile.middleName||'',lastName:profile.lastName,idType:profile.idType,purpose:'',idDeposited:'',identityVerified:false}))
+  function select(profile:VisitorProfile,lookupToken?:string){
+    setForm(old=>({...old,profileId:profile.id,lookupToken,firstName:profile.firstName,middleName:profile.middleName||'',lastName:profile.lastName,idType:profile.idType,purpose:'',idDeposited:'',identityVerified:false}))
     setQuery(visitorName(profile));setOpen(false);setActive(-1);setPending('');searchInput.current?.focus()
   }
   function searchKeys(event:KeyboardEvent<HTMLInputElement>){
@@ -79,7 +82,7 @@ export default function VisitorRegistration({initialGate,close,complete}:{initia
   }
   const error=(key:string)=>errors[key]?<small className="error-text" id={`registration-${key}-error`}>{errors[key]}</small>:null
   const invalid=(key:string)=>({'aria-invalid':!!errors[key],'aria-describedby':errors[key]?`registration-${key}-error`:undefined})
-  return <Modal title="Record Visitor" subtitle="Guard-assisted check-in. Fields marked * are required." className="visitor-transaction visitor-kiosk" close={close}>{dismiss=><>
+  return <Modal title="Record Visitor" subtitle="Guard-assisted check-in. Fields marked * are required." className="visitor-transaction visitor-kiosk" close={()=>{db.clearReturningLookup(guardMatch?.token);close()}}>{dismiss=><>
     <form noValidate onSubmit={submit} ref={formRef}>
       <div className="visitor-form-body">
         <div className="visitor-kiosk-context"><span>Entry gate: <strong>{form.gate||'Select a gate when recording'}</strong></span><span>Recorded by: <strong>{db.currentUser?.name}</strong></span></div>
@@ -92,11 +95,20 @@ export default function VisitorRegistration({initialGate,close,complete}:{initia
         </div>:<>
           <div className="visitor-kiosk-path"><strong>{mode==='new'?<UserPlus size={20} aria-hidden="true"/>:<Search size={20} aria-hidden="true"/>}{mode==='new'?'New Visitor':'Returning Visitor'}</strong><button type="button" className="text-button" disabled={busy} onClick={()=>chooseMode(null)}><ArrowLeft size={16} aria-hidden="true"/>Change visitor type</button></div>
           {mode==='returning'&&!form.profileId&&<section className="visitor-kiosk-search">
-            <h3>Find the returning visitor</h3><p>{fullLookup?'Search by name, then select the correct person. Similar names are listed separately.':'Search by name. Results cover returning visitors with an entry at one of your authorized gates.'}</p>
-            <div ref={searchArea} className="visitor-autocomplete" onBlur={event=>{if(event.relatedTarget&&!event.currentTarget.contains(event.relatedTarget as Node))setOpen(false)}}>
+            <h3>Find the returning visitor</h3><p>{fullLookup?'Search by name, then select the correct person. Similar names are listed separately.':'Enter the visitor’s full name as shown on their ID, including any recorded middle name.'}</p>
+            {fullLookup?<div ref={searchArea} className="visitor-autocomplete" onBlur={event=>{if(event.relatedTarget&&!event.currentTarget.contains(event.relatedTarget as Node))setOpen(false)}}>
               <Field label="Search Existing Visitor"><input id="visitor-profile-search" ref={searchInput} type="text" autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={expanded} aria-controls={expanded?'visitor-profile-suggestions':undefined} aria-activedescendant={activeOptionId?'visitor-option-'+activeOptionId:undefined} value={query} onChange={event=>{setQuery(event.target.value);setActive(-1);setOpen(true)}} onFocus={()=>setOpen(true)} onKeyDown={searchKeys} placeholder="Type at least 2 characters"/></Field>
               {expanded&&<><ul id="visitor-profile-suggestions" role="listbox" aria-label="Matching visitor profiles">{matches.map((profile,index)=><li id={'visitor-option-'+profile.id} role="option" aria-selected={active===index} key={profile.id} onMouseDown={event=>event.preventDefault()} onClick={()=>select(profile)}><strong>{visitorName(profile)}</strong><small>{profile.id} &middot; {profile.idType}</small></li>)}</ul>{!matches.length&&<div className="visitor-no-match" role="status"><strong>No matching visitors found.</strong><p>Check the spelling or record this person as a new visitor.</p><button className="outline" type="button" onClick={()=>chooseMode('new')}>Record as new visitor</button></div>}</>}
-            </div>
+            </div>:<>
+              <Field label="Full name"><input id="visitor-profile-search" value={query} autoComplete="off"
+                onChange={event=>{db.clearReturningLookup(guardMatch?.token);setQuery(event.target.value);setGuardMatch(undefined)}}
+                onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();setGuardMatch(db.lookupReturningVisitor(query))}}}/></Field>
+              <button className="outline" type="button" onClick={()=>setGuardMatch(db.lookupReturningVisitor(query))}>Find Visitor</button>
+              {guardMatch?.message&&<p role="status" className="visitor-no-match">{guardMatch.message}</p>}
+              {matchedProfile&&<div className="visitor-profile-state"><strong>{visitorName(matchedProfile)}</strong>
+                <button className="outline" type="button" onClick={()=>select(matchedProfile,guardMatch?.token)}>Use This Profile</button>
+              </div>}
+            </>}
           </section>}
           {ready&&<>
             <div className="visitor-kiosk-columns">
@@ -105,7 +117,7 @@ export default function VisitorRegistration({initialGate,close,complete}:{initia
                   <Field label="First Name *"><input name="firstName" required value={form.firstName} onChange={event=>change('firstName',event.target.value)} {...invalid('firstName')}/>{error('firstName')}</Field>
                   <Field label="Middle Name (optional)"><input name="middleName" value={form.middleName} onChange={event=>change('middleName',event.target.value)}/></Field>
                   <Field label="Last Name *"><input name="lastName" required value={form.lastName} onChange={event=>change('lastName',event.target.value)} {...invalid('lastName')}/>{error('lastName')}</Field>
-                </div><button type="button" className="text-button visitor-find-returning" disabled={busy} onClick={()=>chooseMode('returning')}>Find a returning visitor instead</button></>:<div className="visitor-profile-state"><span className="visitor-profile-label">Returning Visitor</span><strong>{visitorName(form)}</strong><span>{form.profileId} &middot; {db.visitorProfiles.find(profile=>profile.id===form.profileId)?.idType}</span><button className="text-button" type="button" disabled={busy} onClick={()=>resetSelection()}>Change visitor</button></div>}
+                </div><button type="button" className="text-button visitor-find-returning" disabled={busy} onClick={()=>chooseMode('returning')}>Find a returning visitor instead</button></>:<div className="visitor-profile-state"><span className="visitor-profile-label">Returning Visitor</span><strong>{visitorName(form)}</strong>{fullLookup&&<span>{form.profileId} &middot; {db.visitorProfiles.find(profile=>profile.id===form.profileId)?.idType}</span>}<button className="text-button" type="button" disabled={busy} onClick={()=>resetSelection()}>Change visitor</button></div>}
                 <Field label="ID Type *"><select name="idType" required value={form.idType} onChange={event=>change('idType',event.target.value)} {...invalid('idType')}><option value="">Select ID type</option>{visitorIdTypes.map(type=><option key={type}>{type}</option>)}</select>{error('idType')}</Field>
               </section>
               <section className="visitor-kiosk-section" aria-labelledby="visitor-visit-heading"><h3 id="visitor-visit-heading">This visit</h3>

@@ -19,6 +19,15 @@
 .weekly-record-table tbody th{position:static;background:transparent;color:var(--text)}
 .weekly-record-mobile{display:none}
 .weekly-record-row a{display:inline-flex;align-items:center;min-height:44px}
+.reassignment-panel{margin-top:16px}
+.reassignment-panel .panel-title,.reassignment-list li{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;
+}
+.reassignment-list{margin:0;padding:0 16px;list-style:none}
+.reassignment-list li{padding:12px 0;border-top:1px solid var(--border)}
+.reassignment-list button,.reassignment-panel .panel-title button{min-height:44px}
+.reassignment-check{display:flex;align-items:center;gap:10px;min-height:44px}
+.reassignment-decisions{padding-inline-start:20px;overflow-wrap:anywhere}
 .weekly-back{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:600;text-decoration:none}
 .weekly-back+.page-heading{margin-top:0}
 .weekly-workspace{--duty-list-height:clamp(230px,46dvh,510px);padding:0 16px;min-width:0}
@@ -80,7 +89,7 @@
 .weekly-group-heading button:focus-visible{outline-offset:-3px}
 .weekly-group-heading button>svg{flex:none}
 .weekly-group-heading button[aria-expanded=false]>svg{transform:rotate(-90deg)}
-.weekly-group-heading small{margin-left:auto;text-align:right;font-size:11px;font-weight:600;color:var(--info)}
+.weekly-group-heading small{margin-left:auto;text-align:right;font-size:12px;font-weight:600;color:var(--info)}
 .weekly-shift h4{display:flex;align-items:center;gap:5px;padding:8px 7px 3px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--navy)}
 .weekly-shift h4 svg{color:var(--info)}
 .weekly-duty-table{width:100%;table-layout:fixed;white-space:normal}
@@ -90,8 +99,10 @@
 .weekly-duty-table thead th:last-child{width:28%}
 .weekly-duty-table tbody :is(th,td){background:transparent;border-bottom:1px solid var(--border);text-transform:none;letter-spacing:normal;font-size:13px}
 .weekly-duty-table tbody th{position:static;font-weight:600;color:var(--navy);overflow-wrap:anywhere}
-.weekly-duty-description small{display:block;margin-top:2px;color:var(--text-muted);font-size:11px;font-weight:400}
+.weekly-duty-description small{display:block;margin-top:3px;color:var(--text-secondary);font-size:12px;font-weight:400}
 .weekly-duty-hours,.weekly-person-duty{font-variant-numeric:tabular-nums}
+.weekly-duty-table .weekly-duty-hours{color:var(--text);font-weight:500}
+.weekly-duty-table .weekly-duty-hours small{color:var(--text-secondary);font-size:12px;font-weight:400}
 @container (min-width:531px){
   .weekly-duty-table tr[data-repeat=true] .weekly-responsibility-label{
     position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
@@ -101,7 +112,10 @@
 .weekly-duty-table tr[data-target=true]{background:var(--info-bg);box-shadow:inset 2px 0 var(--selection-border)}
 .weekly-duty-table tr[data-available=true] .weekly-assign-button{background:var(--selection-bg);border-color:var(--selection-border)}
 .weekly-assign-button{max-width:100%}
-.weekly-assigned-person{display:flex;align-items:center;gap:5px}
+.weekly-assigned-person{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px}
+.weekly-assigned-person>div:first-child{min-width:0}
+.weekly-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
+.weekly-row-actions .text-button{min-height:36px;color:var(--info);font-size:12px;text-decoration:underline;text-underline-offset:2px}
 .weekly-assigned-name{min-width:0;font-weight:600;color:var(--navy);overflow-wrap:anywhere}
 .weekly-remove-button{
   display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;
@@ -128,8 +142,6 @@
   font-size:12px;color:var(--info);
 }
 .weekly-personnel-list{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:3px}
-.weekly-workspace-create .weekly-personnel{position:static;max-height:none}
-.weekly-workspace-create .weekly-personnel-list{overflow:visible;scrollbar-gutter:auto}
 .weekly-personnel-list ul{list-style:none;padding:0;margin:0}
 .weekly-personnel-list button{
   display:grid;gap:2px;align-content:center;width:100%;min-height:54px;padding:6px 8px;
@@ -153,7 +165,16 @@ dialog.weekly-personnel-dialog[open]{
 }
 .weekly-footer p{flex:1 1 150px}
 .weekly-footer-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-left:auto}
-.weekly-footer .weekly-save-feedback{flex-basis:100%;margin:0}
+.weekly-copy-action{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-block:8px;color:var(--text-secondary)}
+.weekly-copy-action button,.weekly-issues summary{min-height:44px}
+.weekly-issues{margin-block:8px;border:1px solid var(--border);border-radius:var(--radius-control);color:var(--text)}
+.weekly-issues summary{padding:12px;cursor:pointer;color:var(--navy);font-weight:600}
+.weekly-issue-body{padding:0 12px 12px;display:grid;gap:8px}
+.weekly-issue-body h3{font-size:14px}
+.weekly-issue-body ul{display:grid;gap:4px;list-style:none;padding:0;margin:0}
+.weekly-issue-body li>strong,.weekly-issue-body li>span{display:block}
+.weekly-issue-body button{justify-self:start;text-align:left;min-height:36px;color:var(--info);text-decoration:underline;text-underline-offset:2px}
+.weekly-workspace>.weekly-save-feedback{margin-block:10px}
 .weekly-save-feedback a{color:var(--info);text-decoration:underline}
 .weekly-duty-table button{scroll-margin-block:8px}
 .weekly-preview-sheet{border:1px solid var(--border);padding:clamp(8px,2vw,20px);color:var(--text)}
@@ -186,6 +207,7 @@ dialog.weekly-personnel-dialog[open]{
   .weekly-remove-button{width:44px}
   .weekly-duty-filter select{min-height:44px}
   .weekly-group-heading button,.weekly-group-actions button{min-height:44px}
+  .weekly-row-actions .text-button,.weekly-issue-body button{min-height:44px}
 }
 
 @container (max-width:530px){
@@ -216,4 +238,25 @@ dialog.weekly-personnel-dialog[open]{
   .weekly-progress{flex-basis:100%}
   .weekly-assigned-person{justify-content:flex-end}
   .weekly-remove-button{width:44px;height:44px}
+}
+
+.weekly-print-root{display:none}
+.weekly-lifecycle-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+.weekly-lifecycle-actions button,.weekly-lifecycle-actions select{min-height:44px}
+.weekly-review-body{display:grid;gap:12px;padding:0 16px 16px}
+.weekly-history-list{padding:0 16px 12px 32px;margin-block:0;overflow-wrap:anywhere}
+.weekly-history-list li+li{margin-top:8px}
+.weekly-history-list button{min-height:44px;text-decoration:underline;text-underline-offset:2px}
+.weekly-history-list p{white-space:pre-wrap}
+.weekly-vacancy-ack{display:flex;align-items:center;gap:10px;min-height:44px}
+.weekly-vacancy-ack input{flex:none}
+.weekly-blockers ul{padding-left:20px;margin-block:6px 0}
+@media print{
+  body:has(>.weekly-print-root){margin:0!important;padding:0!important;background:#fff!important}
+  body:has(>.weekly-print-root)>:not(.weekly-print-root){display:none!important}
+  body>.weekly-print-root{display:block}
+  .weekly-print-root .weekly-preview-sheet{padding:0;border:0;color:#000}
+  .weekly-print-root .weekly-preview-heading,.weekly-print-root tr{break-inside:avoid}
+  .weekly-print-root h4{break-after:avoid}
+  .weekly-print-root .weekly-preview-table :is(td,th){border-color:#777;color:#000}
 }

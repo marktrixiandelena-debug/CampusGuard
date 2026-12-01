@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { combinedPersonnelHistory, personnelActivity } from '../src/features/personnel/personnel-activity.ts'
 import { upcomingDutyPeriod, weeklyDuties } from '../src/features/personnel/weekly-duty-template.ts'
-import { weeklyDeployment } from '../src/features/personnel/deployment.ts'
+import { ownPublishedDutySchedules, publishedCoverage, publishedDuties, publishedDutyCounts, publishedDutySchedules } from '../src/features/personnel/deployment.ts'
+import { copyWeeklySelections, previousWeeklyDraft, weeklyAssignmentConflicts } from '../src/features/personnel/weekly-draft.ts'
 import { dutyResponsibility, weeklyDutyGroups } from '../src/features/personnel/weekly-duty-groups.ts'
 import { campusDateTime } from '../src/features/visitors/visitor-data.ts'
 import { mockAccounts } from './fixtures/sample-records.ts'
@@ -11,6 +12,26 @@ import { itemDocumentPrefill, itemDocumentTemplate, recordItemRelease } from '..
 import { buildItemRecord } from '../src/features/lost-found/item-intake.ts'
 import { assignments, incidents, items, overlaps, people, periodMatches, TODAY, visits } from './fixtures/sample-records.ts'
 import './verify-rbac-commands.mjs'
+
+const weeklyDay={start:'2026-11-30',end:'2026-11-30'}
+const assignedSlot=number=>({...weeklyDuties[number-1],personnel:{id:'weekly-person',name:'Historical name'}})
+const checkWeekly=(duties,period=weeklyDay,drafts=[])=>weeklyAssignmentConflicts(period,duties,drafts)
+assert.equal(checkWeekly([assignedSlot(3),assignedSlot(4)]).internal.length,0,'Touching duty times do not conflict')
+assert.equal(checkWeekly([assignedSlot(1),assignedSlot(3)]).internal.length,1)
+assert.equal(checkWeekly([assignedSlot(1),assignedSlot(22)]).internal.length,0)
+assert.equal(checkWeekly([assignedSlot(3),assignedSlot(22)]).internal.length,0,'One covered day has no following morning duty')
+assert.equal(checkWeekly([assignedSlot(3),assignedSlot(22)],{...weeklyDay,end:'2026-12-01'}).internal.length,1,'Night duty overlaps the next covered morning')
+const sourceSchedule={...weeklyDay,id:'source',updatedAt:'2026-11-30T01:00:00Z',duties:[assignedSlot(22)]}
+const nextWeeklyDay={start:'2026-12-01',end:'2026-12-01'}
+assert.equal(checkWeekly([assignedSlot(3)],nextWeeklyDay,[sourceSchedule]).between.length,1,'A separate draft can conflict across midnight')
+assert.equal(checkWeekly([assignedSlot(4)],nextWeeklyDay,[sourceSchedule]).between.length,0)
+assert.equal(weeklyAssignmentConflicts(weeklyDay,[assignedSlot(22)],[sourceSchedule],'source').between.length,0,'Editing excludes the same draft')
+assert.equal(previousWeeklyDraft([sourceSchedule],weeklyDay.start),undefined)
+assert.equal(previousWeeklyDraft([{...sourceSchedule,id:'older',end:'2026-11-29'},sourceSchedule],nextWeeklyDay.start),sourceSchedule)
+const currentPerson={id:'weekly-person',name:'Current name',status:'Active'}
+assert.deepEqual(copyWeeklySelections(sourceSchedule,new Map([[currentPerson.id,currentPerson]])).selections[22].name,'Current name')
+assert.deepEqual(copyWeeklySelections(sourceSchedule,new Map([[currentPerson.id,{...currentPerson,status:'Inactive'}]])),{selections:{},skipped:{22:'Historical name'}})
+assert.equal(sourceSchedule.duties[0].personnel.name,'Historical name')
 
 assert.ok(people.every(person=>typeof person.uncId==='string'&&person.uncId.startsWith('00-')))
 assert.equal(new Set(people.map(person=>person.uncId)).size,people.length)
@@ -140,17 +161,37 @@ assert.deepEqual(upcomingDutyPeriod('2026-12-29'),{start:'2027-01-04',end:'2027-
 console.log('PASS: all 25 institutional duty rows and Monday–Saturday campus coverage defaults.')
 
 const roster={id:'week-1',start:'2026-10-19',end:'2026-10-24',updatedAt:'2026-10-18T00:00:00Z',duties:weeklyDuties}
-const project=(date,time='')=>weeklyDeployment([roster],date,time)
-assert.equal(project('2026-10-19')[0].duties.length,25)
-assert.equal(project('2026-10-20')[0].duties.length,29)
-assert.deepEqual(project('2026-10-25','06:00')[0].duties.map(({duty,carry})=>[duty.number,carry]),[[22,true],[23,true]])
+const asPublished=(draft,duties=draft.duties)=>({...draft,status:'Published',history:[{status:'Published',
+  snapshot:{controlNumber:'UNC-FM-SO-09',start:draft.start,end:draft.end,duties}}]})
+const {schedules}=publishedDutySchedules([asPublished(roster),...['Draft','Pending Approval','Returned for Revision'].map(status=>({...roster,status}))])
+assert.equal(schedules.length,1)
+assert.deepEqual(publishedDutySchedules([{...roster,status:'Published'}]),{schedules:[],unavailable:true})
+const project=(date,time='')=>publishedDuties(schedules,date,date,time)
+assert.equal(project('2026-10-19').length,25)
+assert.equal(project('2026-10-20').length,29)
+assert.deepEqual(project('2026-10-25','06:00').map(({duty,date})=>[duty.number,date]),[[22,'2026-10-24'],[23,'2026-10-24']])
 assert.deepEqual(project('2026-10-25','07:00'),[])
 const manila=campusDateTime(new Date('2026-10-24T22:59:00Z'))
-assert.equal(project(manila.date,manila.time)[0].duties.length,2)
-assert.deepEqual(weeklyDeployment([roster,{...roster,id:'week-2',start:'2026-10-24',end:'2026-10-31'}],'2026-10-24','08:00').map(({roster})=>roster.id),['week-2','week-1'])
-assert.ok(project('2026-10-19','14:00')[0].duties.some(({duty})=>duty.number===4))
-assert.ok(!project('2026-10-19','14:00')[0].duties.some(({duty})=>duty.number===3))
-console.log('PASS: weekly deployment recurrence, separate overlapping rosters, Manila dates and overnight boundaries.')
+assert.equal(project(manila.date,manila.time).length,2)
+assert.ok(project('2026-10-19','14:00').some(({duty})=>duty.number===4))
+assert.ok(!project('2026-10-19','14:00').some(({duty})=>duty.number===3))
+const frozenDutyRows=weeklyDuties.map(duty=>[1,22].includes(duty.number)?{...duty,personnel:{id:'own',name:'Recorded name'}}:
+  duty.number===3?{...duty,personnel:{id:'inactive',name:'Inactive person'}}:
+  duty.number===4?{...duty,personnel:{id:'missing',name:'Missing person'}}:duty)
+const attached=publishedDutySchedules([asPublished(roster,frozenDutyRows)]).schedules
+const staff=[{id:'own',name:'Renamed person',status:'Active'},{id:'inactive',status:'Inactive'}]
+const expectedCoverage=publishedCoverage(attached,'2026-10-19','06:00',staff)
+assert.deepEqual(expectedCoverage.today,{staff:1,assigned:4,vacant:21,unavailable:2},'Count each eligible person once and separate unavailable assignments from vacancies')
+assert.equal(expectedCoverage.now.staff,0)
+const ownSchedules=ownPublishedDutySchedules(attached,'own')
+assert.deepEqual(ownSchedules[0].duties.map(duty=>duty.personnel.name),['Recorded name','Recorded name'])
+assert.equal(ownPublishedDutySchedules(attached,'other').length,0)
+const carry=publishedDuties(ownSchedules,'2026-10-24','2026-10-25')
+assert.equal(carry.length,3,'Overnight duty occurs once across a date range')
+assert.equal(publishedDutyCounts(publishedDuties(attached,'2026-10-19','2026-10-19'),staff,true).staff,3)
+const adjacent=publishedDutySchedules([asPublished(roster),asPublished({...roster,id:'week-2',start:'2026-10-25',end:'2026-10-26'})]).schedules
+assert.deepEqual(publishedDuties(adjacent,'2026-10-25','2026-10-25','06:00').map(row=>row.scheduleId),['week-1','week-1','week-2','week-2','week-2','week-2','week-2','week-2','week-2','week-2','week-2'])
+console.log('PASS: Published snapshot scope, legacy exclusion, eligibility, historical personnel labels, exact Manila duty windows and overnight carryover.')
 
 const palette=Object.fromEntries([...readFileSync(new URL('../src/styles/index.css',import.meta.url),'utf8').matchAll(/--([\w-]+):\s*(#[\da-f]{3,6})\b/gi)].map(([,name,color])=>[name,color]))
 function luminance(color){

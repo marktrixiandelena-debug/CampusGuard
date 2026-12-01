@@ -97,27 +97,36 @@ try {
     await command('Page.navigate',{url:new URL('/login',baseUrl).href})
     for(let i=0;i<60;i++){if(await evaluate('!!document.querySelector(".login-panel")'))break;await pause(100)}
     assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("[data-demo-role]"),button=>button.dataset.demoRole)'),['Security Head','Detachment Officer','Security Guard'])
-    for(const [role,content] of [['Detachment Officer','prepare weekly duty drafts'],['Security Guard','My Security Dashboard']]){
+    for(const [role,content] of [['Detachment Officer','Detachment Officer Dashboard'],['Security Guard','My Security Dashboard']]){
       await evaluate(`document.querySelector('[data-demo-role="${role}"]').click()`)
       assert.equal(await evaluate('document.querySelector(".identity small").textContent'),role)
       assert.ok((await evaluate('document.querySelector("#main-content").textContent')).includes(content))
       if(role==='Detachment Officer'){
-        await go('/personnel/duty-schedule/new')
+        assert.ok(await evaluate('document.querySelector(".officer-dashboard").textContent.includes("No gate activity or Lost & Found reports recorded yet.")'))
+        await evaluate('Array.from(document.querySelectorAll(".dashboard-quick-actions a")).find(a=>a.textContent==="Create weekly draft").click()')
+        assert.equal(await evaluate('location.pathname'),'/personnel/duty-schedule/new')
         await evaluate('document.querySelector(".weekly-save-button").click()')
-        assert.equal(await evaluate('document.querySelectorAll(".weekly-record-row").length'),1)
+        assert.equal(await evaluate('document.querySelectorAll(".weekly-record-row").length'),2)
       }
-      if(role==='Security Guard')assert.ok(await evaluate('document.querySelector(".guard-dashboard").textContent.includes("Authorized gates: None")'))
+      if(role==='Security Guard'){
+        const time=campusDateTime().time
+        const gate=time>='06:00'&&time<'22:00'?(time<'14:00'?'Gate 1 (Main)':'Gate 2 (Side)'):null
+        assert.ok(await evaluate('document.querySelector(".guard-dashboard").textContent.includes('+JSON.stringify(gate??'during your published RFID entrance duty')+')'))
+        assert.equal(await evaluate('document.querySelectorAll(".guard-nav a").length'),4)
+      }
       await go('/accounts')
       assert.equal(await evaluate('location.pathname'),'/dashboard','Demo account cannot access Head-only accounts')
+      if(role==='Security Guard')await go('/my-account')
       await evaluate('document.querySelector(\'[aria-label="Secure Logout"]\').click()')
       assert.equal(await evaluate('location.pathname'),'/login')
       assert.equal(await evaluate('document.querySelectorAll("[data-demo-role]").length'),3)
     }
     await ensureHead('/dashboard')
     await go('/personnel/duty-schedule')
-    assert.equal(await evaluate('document.querySelectorAll(".weekly-record-row").length'),1,'The demo Head can open the Officer draft in the same session data')
+    assert.equal(await evaluate('document.querySelectorAll(".weekly-record-row").length'),2,'The demo Head can view the published example and the Officer draft in the same session data')
     await go('/dashboard')
-    assert.ok(await evaluate('Array.from(document.querySelectorAll(".summary strong")).every(node=>node.textContent==="0")'))
+    assert.equal(await evaluate('document.querySelector("[data-metric=guards] strong").textContent'),'1')
+    assert.ok(await evaluate('Array.from(document.querySelectorAll(".summary strong")).filter(node=>!node.closest("[data-metric=guards],[data-metric=on-duty]")).every(node=>node.textContent==="0")'))
     for(const path of ['/visitors','/incidents','/lost-found','/personnel','/accounts']){
       await openPage({url:new URL(path,baseUrl).href})
       assert.equal(await evaluate('document.querySelectorAll("tbody tr[data-record-id],.account-list li").length'),['/personnel','/accounts'].includes(path)?3:0,path)
@@ -1102,7 +1111,7 @@ try {
   await evaluate('document.querySelector("dialog footer button").click()')
 
   await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1080,deviceScaleFactor:1,mobile:false})
-  for(const [path,expected] of [['visitors',visitorCardValues],['incidents',['2','2','13','17']],['lost-found',['5','14','11','0','15']],['personnel',['6',String(fixturePeople.filter(person=>person.status==='Active').length),'4']]]){
+  for(const [path,expected] of [['visitors',visitorCardValues],['incidents',['2','2','13','17']],['lost-found',['5','14','11','0','15']],['personnel',['0',String(fixturePeople.filter(person=>person.status==='Active').length),'0']]]){
     await openPage({url:new URL('/'+path+'?search=unlikely&from=dashboard',baseUrl).href})
     for(let i=0;i<50;i++){if(await evaluate('!!document.querySelector(".operational-cards")'))break;await pause(100)}
     assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".operational-cards strong"),n=>n.textContent)'),expected)
@@ -1231,9 +1240,9 @@ try {
   for(let i=0;i<50;i++){if(await evaluate('!!document.querySelector("h1")'))break;await pause(100)}
   assert.equal(await evaluate('location.pathname'),'/dashboard')
   assert.equal(await evaluate('document.querySelector("h1")?.textContent'),'Security Dashboard')
-  assert.equal(await evaluate('document.querySelectorAll(".summary").length'),4)
+  assert.equal(await evaluate('document.querySelectorAll(".summary").length'),5)
   assert.equal(await evaluate('document.querySelectorAll(".module").length'),0,'Repeated module panels are removed')
-  assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".dashboard-kpi>strong"),node=>node.textContent)'),[String(todayEntries),'4','5','6'])
+  assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".dashboard-kpi>strong"),node=>node.textContent)'),[String(todayEntries),'4','5','0','0'])
   assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".dashboard-task-count"),node=>node.textContent)'),['2','14','11','2'])
   assert.equal(await evaluate('document.querySelectorAll(".dashboard-logbook-entries li").length'),5)
   assert.equal(await evaluate('document.querySelectorAll(".dashboard-page .recharts-wrapper").length'),0)
@@ -1247,7 +1256,7 @@ try {
     await evaluate('document.querySelector(".dashboard-back-link").click()')
     assert.equal(await evaluate('document.querySelector("h1").textContent'),'Security Dashboard')
   }
-  for(const [metric,title,count] of [['visitors','Gate & Visitor Management',todayEntries],['incidents','Incidents',4],['items','Lost & Found',5],['guards','Personnel Assignments',6]]){
+  for(const [metric,title,count] of [['visitors','Gate & Visitor Management',todayEntries],['incidents','Incidents',4],['items','Lost & Found',5],['guards','Personnel Assignments',0],['on-duty','Personnel Assignments',0]]){
     await evaluate(`document.querySelector('[data-metric="${metric}"]').click()`)
     assert.equal(await evaluate('document.querySelector("h1").textContent'),title)
     if(metric==='visitors'){
@@ -1262,8 +1271,9 @@ try {
       assert.ok(await evaluate('Array.from(document.querySelectorAll("tbody tr[data-record-id]")).every(node=>!node.textContent.includes("Returned"))'))
     }else{
       assert.equal(await evaluate('document.querySelectorAll("[data-deployment-row]").length'),count)
-      assert.ok(await evaluate('document.querySelector(".deployment-count").textContent.includes("6 personnel")'))
-      assert.ok(await evaluate('new URLSearchParams(location.search).get("source")==="legacy"'))
+      assert.ok(await evaluate('document.querySelector(".deployment-count").textContent.includes("0 eligible personnel")'))
+      assert.ok(await evaluate('new URLSearchParams(location.search).get("source")!=="legacy"'))
+      assert.equal(await evaluate('new URLSearchParams(location.search).has("time")'),metric==='on-duty')
     }
     await dashboardReturn()
   }
@@ -1397,7 +1407,7 @@ try {
   await evaluate('document.querySelector("button[aria-label=\'View profile for Sample Guard\']").click()')
   assert.equal(await evaluate('document.querySelector(".personnel-profile-contact dd").textContent'),'0917 555 0123')
   await personnelPhotoButton('Assignments')
-  assert.ok(await evaluate('document.querySelector(".personnel-profile").textContent.includes("Not scheduled for this shift")'))
+  assert.ok(await evaluate('document.querySelector(".personnel-profile").textContent.includes("No published assignments for this period")'))
   await evaluate('document.querySelector("#personnel-tab-Assignments").focus()')
   await command('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39})
   await command('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39})
@@ -1445,11 +1455,11 @@ try {
   await evaluate('document.querySelector("button[aria-label=\'View profile for Benedicto Cruz Navarro\']").click()')
   assert.equal(await evaluate('document.querySelector("[role=tab][aria-selected=true]").textContent'),'Profile')
   await personnelPhotoButton('Assignments')
-  assert.ok(await evaluate('document.querySelector(".personnel-assignment-line").textContent.includes("UNC Sports Palace")'))
+  assert.ok(await evaluate('document.querySelector("#personnel-panel-Assignments details").textContent.includes("UNC Sports Palace")'))
   await evaluate('document.querySelector("dialog footer .primary").click()')
   assert.equal(await evaluate('location.pathname'),'/personnel/assignments')
   assert.equal(await evaluate('new URLSearchParams(location.search).get("person")'),'SEC-006')
-  assert.ok(await evaluate('document.querySelector(".deployment-results").textContent.includes("No saved schedule")'))
+  assert.ok(await evaluate('document.querySelector(".deployment-results").textContent.includes("No published duties")'))
   assert.ok(await evaluate('![...document.querySelectorAll("main button")].some(b=>["Edit Group","Apply Template","Publish Schedule","Check Schedule"].includes(b.textContent))'))
   for(const name of ['Test Post A','Test Post B','Test Post C','Test Post D']){
     await evaluate('document.querySelector(".deployment .page-heading button").click()')
@@ -1907,7 +1917,7 @@ try {
     window.Date=new Proxy(Date,{construct:(target,args)=>new target(...(args.length?args:['2026-10-18T23:00:00Z']))})
   })()`)
   await personnelAction('Deactivate Personnel',topPersonnelDialog)
-  assert.ok(await evaluate(`document.querySelector('${topPersonnelDialog}').textContent.includes('UNC Arch / Entrance')`))
+  assert.ok(await evaluate(`document.querySelector('${topPersonnelDialog}').textContent.includes('No current or upcoming published assignments')`))
   await personnelClose()
   assert.ok(await evaluate('document.querySelector(".personnel-profile-identity").textContent.includes("Active")'))
   await personnelAction('Deactivate Personnel',topPersonnelDialog)
@@ -1915,7 +1925,7 @@ try {
   await evaluate('window.Date=window.personnelRealDate;delete window.personnelRealDate')
   assert.ok(await evaluate('document.querySelector(".personnel-profile-facts").textContent.includes("Enabled")&&document.querySelector(".personnel-profile-facts").textContent.includes("Unavailable · inactive personnel")'))
   await personnelAction('Assignments',topPersonnelDialog)
-  assert.ok(await evaluate('document.querySelector(".personnel-assignment-line").textContent.includes("UNC Arch / Entrance")'))
+  assert.ok(await evaluate('document.querySelector("#personnel-panel-Assignments details").textContent.includes("UNC Arch / Entrance")'))
   await personnelClose()
   await scheduleSlot('2026-10-19')
   assert.equal(await evaluate('document.querySelectorAll("[data-deployment-row]").length'),6,'Deactivation preserves recorded deployment')
@@ -1962,7 +1972,8 @@ try {
   assert.deepEqual(await evaluate('[...document.querySelectorAll("[data-repeat=true]")].map(row=>Number(row.dataset.dutyNumber))'),[4,7,16])
   assert.equal(await evaluate('document.querySelectorAll(".weekly-duty-hours small").length'),4)
   assert.ok(await evaluate(`document.querySelector('[data-duty-number="10"] th small').textContent.includes('SIC · Ground')`))
-  assert.ok(await evaluate('!["Check Schedule","Copy Previous Schedule","Clear Assignments"].some(label=>[...document.querySelectorAll(".weekly-duty button")].some(button=>button.textContent===label))'))
+  assert.ok(await evaluate('!["Check Schedule","Clear Assignments"].some(label=>[...document.querySelectorAll(".weekly-duty button")].some(button=>button.textContent===label))'))
+  assert.ok(await evaluate('document.querySelector(".weekly-copy-action button").disabled'),'Copy requires an earlier saved draft')
   await setControl('.weekly-coverage .field:first-child input','2026-08-12')
   await setControl('.weekly-coverage .field:last-child input','2026-08-16')
   assert.deepEqual(await evaluate('[...document.querySelectorAll(".weekly-coverage input")].map(input=>input.value)'),['2026-08-12','2026-08-16'])
@@ -2016,6 +2027,13 @@ try {
   assert.equal(await countAssigned(),2)
   assert.equal(await evaluate('document.querySelectorAll(".weekly-assigned-name").length'),2)
   assert.equal(await evaluate(personButton('SEC-001')+'.querySelectorAll(".weekly-person-duty").length'),2,'Both duties are retained')
+  await evaluate('document.querySelector(".weekly-issues summary").click()')
+  assert.ok(await evaluate('!!document.querySelector(".weekly-issues [aria-label=\\"Conflicts within this draft\\"]")'))
+  await setControl(rosterFilter,'Night shift')
+  await evaluate('document.querySelector("[aria-label=\\"Conflicts within this draft\\"] button").click()')
+  await waitForLost('document.activeElement===document.querySelector(\'.weekly-remove-button[data-duty="1"]\')')
+  assert.equal(await evaluate('document.querySelector(\'select[aria-label="Filter duty assignments"]\').value'),'All duties')
+  await evaluate('document.querySelector(".weekly-issues summary").click()')
   await evaluate(`document.querySelector('.weekly-remove-button[data-duty="1"]').click()`)
   await focusAssignment(1)
   assert.equal(await countAssigned(),1)
@@ -2037,6 +2055,21 @@ try {
   assert.ok(await evaluate('document.querySelector(".weekly-target-note").textContent.includes("2 PM–10 PM")'))
   await evaluate(personButton('SEC-002')+'.click()')
   assert.deepEqual(await evaluate(`[3,4].map(number=>document.querySelector('[data-duty-number="'+number+'"] .weekly-assigned-name').textContent.split(' ')[0])`),['Carlos','Ramon'])
+  const assignedNames=async numbers=>evaluate(`${JSON.stringify(numbers)}.map(number=>document.querySelector('[data-duty-number="'+number+'"] .weekly-assigned-name')?.textContent.split(' ')[0]??null)`)
+  const transferDuty=async (from,to,label)=>{
+    await personnelAction('Move / Swap','[data-duty-number="'+from+'"]')
+    await setControl('dialog select',String(to))
+    await personnelAction(label,'dialog footer')
+    await waitForLost('!document.querySelector("dialog[open]")')
+  }
+  await transferDuty(3,5,'Move Assignment')
+  assert.deepEqual(await assignedNames([3,4,5]),[null,'Ramon','Carlos'])
+  await weeklyToolbarAction('Undo')
+  assert.deepEqual(await assignedNames([3,4,5]),['Carlos','Ramon',null])
+  await transferDuty(3,4,'Swap Assignments')
+  assert.deepEqual(await assignedNames([3,4]),['Ramon','Carlos'])
+  await weeklyToolbarAction('Undo')
+  assert.deepEqual(await assignedNames([3,4]),['Carlos','Ramon'])
   const removeEarlyRfid=`document.querySelector('.weekly-remove-button[data-duty="3"]')`
   assert.ok(await evaluate(`${removeEarlyRfid}.getAttribute('aria-label').includes('6 AM–2 PM')`))
   await evaluate(removeEarlyRfid+'.focus()')
@@ -2070,11 +2103,26 @@ try {
   assert.ok(await evaluate('!'+personButton('SEC-001')))
   await personnelAction('All','.weekly-personnel-tools')
   assert.ok(await evaluate('document.querySelector(".weekly-personnel-list button").dataset.personId!=="SEC-001"'),'Unassigned personnel sort first')
+  await command('Emulation.setDeviceMetricsOverride',{width:1440,height:480,deviceScaleFactor:1,mobile:false})
+  await waitForLost(panelShown)
+  await evaluate(assignButton(18)+'.scrollIntoView({block:"center"})')
   assert.ok(await evaluate(`(()=>{
-    const list=document.querySelector(".weekly-personnel-list"),panel=document.querySelector("#weekly-personnel");
+    const panel=document.querySelector("#weekly-personnel").getBoundingClientRect();
+    const toolbar=document.querySelector(".weekly-toolbar").getBoundingClientRect();
+    const list=document.querySelector(".weekly-personnel-list"),pageScroll=scrollY;
     list.scrollTop=list.scrollHeight;
-    return list.scrollTop===0&&list.scrollHeight<=list.clientHeight+1&&getComputedStyle(panel).maxHeight==="none"
-  })()`),'Personnel list on Create Schedule uses page scrolling')
+    return pageScroll>0&&scrollY===pageScroll&&list.scrollTop>0&&panel.top>=toolbar.bottom&&panel.bottom<=innerHeight;
+  })()`),'The personnel panel follows the last duty and scrolls independently')
+  await evaluate('document.querySelector(".weekly-personnel-list").scrollTop=0')
+  const lastDutyScroll=await evaluate('scrollY')
+  await evaluate(assignButton(18)+'.click()')
+  await waitForLost('document.activeElement.getAttribute("aria-label")==="Search personnel"')
+  assert.ok(Math.abs(await evaluate('scrollY')-lastDutyScroll)<44,'Choosing the last duty keeps the current duty in view')
+  await evaluate(personButton('SEC-002')+'.click()')
+  assert.ok(await evaluate(`document.querySelector('[data-duty-number="18"] .weekly-assigned-name').textContent.includes("Mendoza")`))
+  await weeklyToolbarAction('Undo')
+  await focusAssignment(18)
+  assert.equal(await countAssigned(),1)
   for(const width of [375,768,1440]){
     await command('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width<640})
     await waitForLost(width===1440?panelShown:'!'+panelShown)
@@ -2096,6 +2144,20 @@ try {
     assert.ok(await evaluate('["DRAFT","Weekly Duty Details","UNC-FM-SO-09","Aug 16"].every(text=>document.querySelector(".weekly-preview-sheet").textContent.includes(text))'))
     assert.ok(await evaluate('(()=>{const d=document.querySelector("dialog.weekly-preview");return d.scrollWidth<=d.clientWidth&&d.getBoundingClientRect().width<=innerWidth})()'),'Preview fits '+width)
     await weeklyCapture('schedule-preview-'+width)
+    if(width===375){
+      await evaluate('window.weeklyNativePrint=window.print;window.weeklyPrintCount=0;window.print=()=>window.weeklyPrintCount++')
+      await personnelAction('Print / Save as PDF','dialog.weekly-preview footer')
+      await waitForLost('window.weeklyPrintCount===1')
+      await command('Emulation.setEmulatedMedia',{media:'print'})
+      assert.ok(await evaluate('getComputedStyle(document.getElementById("root")).display==="none"&&getComputedStyle(document.querySelector(".weekly-print-root")).display==="block"'))
+      assert.ok(await evaluate('document.querySelector(".weekly-print-root").textContent.includes("DRAFT")&&!document.querySelector(".weekly-print-root button, .weekly-print-root nav")&&document.querySelectorAll(".weekly-print-root [data-preview-duty]").length===25'))
+      const output=Buffer.from((await command('Page.printToPDF',{displayHeaderFooter:false})).data,'base64')
+      assert.equal(output.subarray(0,4).toString(),'%PDF')
+      await writeFile('.verification/weekly-draft-print.pdf',output)
+      await command('Emulation.setEmulatedMedia',{media:'screen'})
+      await evaluate('window.print=window.weeklyNativePrint;delete window.weeklyNativePrint;delete window.weeklyPrintCount;window.dispatchEvent(new Event("afterprint"))')
+      await waitForLost('!document.querySelector(".weekly-print-root")')
+    }
     await personnelAction('Close','dialog.weekly-preview footer')
     await waitForLost('!document.querySelector("dialog.weekly-preview")')
     await waitForLost('document.activeElement.textContent==="Preview Schedule"')
@@ -2195,19 +2257,51 @@ try {
   const editUrl=await evaluate('location.href')
   await weeklyLink('Back to Duty Schedule')
   await weeklyLink('Create Schedule')
+  await setControl('.weekly-coverage .field:first-child input','2026-10-26')
+  await setControl('.weekly-coverage .field:last-child input','2026-11-01')
+  await personnelAction('Copy Previous Schedule','.weekly-copy-action')
+  await personnelAction('Cancel','dialog footer')
+  await waitForLost('!document.querySelector("dialog[open]")')
+  assert.equal(await countAssigned(),0)
+  await personnelAction('Copy Previous Schedule','.weekly-copy-action')
+  await personnelAction('Copy Assignments','dialog footer')
+  await waitForLost('!document.querySelector("dialog[open]")')
+  assert.deepEqual(await assignedNames([1,2]),[null,'Ramon'])
+  assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".weekly-coverage input"),field=>field.value)'),['2026-10-26','2026-11-01'])
+  await weeklyToolbarAction('Undo')
+  assert.equal(await countAssigned(),0)
   await setControl('.weekly-coverage .field:first-child input','2026-10-25')
   await setControl('.weekly-coverage .field:last-child input','2026-10-31')
   assert.ok(await evaluate('document.querySelector(".weekly-save-feedback").textContent.includes("You can still save it")'))
+  await evaluate(assignButton(2)+'.click()')
+  await waitForLost('!!document.querySelector(".weekly-target-note")')
+  await evaluate(personButton('SEC-002')+'.click()')
+  assert.ok(await evaluate('!!document.querySelector(".weekly-issues [aria-label=\\"Conflicts with other drafts\\"]")&&!document.querySelector(".weekly-issues [aria-label=\\"Conflicts within this draft\\"]")'))
+  await weeklyToolbarAction('Undo')
   await saveWeekly()
   assert.equal(await evaluate('document.querySelectorAll(".weekly-record-row").length'),2)
   await scheduleSlot('2026-10-19')
   assert.equal(await evaluate('document.querySelectorAll("[data-deployment-row]").length'),6,'Weekly drafts do not change recorded legacy deployment')
   await spa('/personnel/assignments?date=2026-10-25')
-  assert.ok(await evaluate('document.querySelector(".deployment-results").textContent.includes("Choose a weekly schedule")'))
-  await setControl('.deployment-filters label:last-child select',new URL(editUrl).pathname.split('/').at(-1))
+  assert.ok(await evaluate('document.querySelector(".deployment-results").textContent.includes("No published duties")'))
+  const switchDemoRole=async role=>{
+    await evaluate('document.querySelector("[aria-label=\\"Secure Logout\\"]").click()')
+    await evaluate(`document.querySelector('[data-demo-role="${role}"]').click()`)
+    await waitForLost(`document.querySelector(".identity small")?.textContent===${JSON.stringify(role)}`)
+  }
+  await switchDemoRole('Detachment Officer')
+  await spa(new URL(editUrl).pathname)
+  await personnelAction('Submit for Approval','.weekly-duty')
+  await personnelAction('Submit for Approval','dialog footer')
+  await switchDemoRole('Security Head')
+  await spa(new URL(editUrl).pathname)
+  await personnelAction('Approve & Publish','.weekly-duty')
+  await evaluate('document.querySelector("dialog input[type=checkbox]").click()')
+  await personnelAction('Approve & Publish','dialog footer')
+  await spa('/personnel/assignments?date=2026-10-25')
   assert.equal(await evaluate('document.querySelectorAll("[data-deployment-row]").length'),29)
   assert.ok(await evaluate('document.querySelector(".deployment-count").textContent.includes("1 assigned · 28 vacant")'))
-  assert.ok(await evaluate(`document.querySelector('[data-deployment-row="2026-10-25-2"]').textContent.includes('Mendoza')`))
+  assert.ok(await evaluate(`document.querySelector('[data-deployment-row$=":2026-10-25:2"]').textContent.includes('Mendoza')`))
   await evaluate('document.querySelector("[data-deployment-row] td a").click()')
   assert.ok(await evaluate('document.querySelector("dialog").textContent.includes("00-00002")'))
   await personnelAction('Assignments','dialog')

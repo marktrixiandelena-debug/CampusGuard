@@ -66,3 +66,20 @@
 @media(prefers-reduced-motion:reduce){.dashboard-page :is(a,button){transition:none}}
 
 .dashboard-summaries>.dashboard-kpi{animation:surface-enter var(--motion-reveal) ease-out}
+
+.officer-dashboard .dashboard-work-grid{align-items:start;margin-top:20px}
+.officer-dashboard .dashboard-work-grid .content-panel{margin-bottom:0}
+.officer-dashboard .dashboard-work-grid .content-panel+.content-panel{margin-top:16px}
+.officer-dashboard .dashboard-quick-actions li a{min-height:56px}
+.officer-panel-body{padding:0 22px 16px}
+.officer-gate-summary{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.officer-gate-summary :is(th,td){padding:6px 8px;border-bottom:1px solid var(--border);text-align:right}
+.officer-gate-summary th:first-child{text-align:left}
+.officer-gate-summary tbody th{background:transparent}
+.officer-gate-summary a{white-space:normal}
+.officer-gate-summary+p{margin-top:12px}
+.officer-draft-summary .panel-title{flex-wrap:wrap}
+.officer-draft-detail{display:grid;gap:8px;justify-items:start;margin-top:12px}
+.officer-draft-period{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.officer-draft-period h3{font-size:16px}
+@media(max-width:639px){.officer-panel-body{padding-inline:16px}}

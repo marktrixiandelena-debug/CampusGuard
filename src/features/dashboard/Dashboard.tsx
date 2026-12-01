@@ -1,5 +1,5 @@
 import { personnelAssignmentsPath } from '../../app/navigation'
-import { useCampusDate } from '../../shared/hooks/useCampusDate'
+import { useCampusMinute } from '../../shared/hooks/useCampusDate'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowRight, CalendarDays, CheckCircle2, DoorOpen, FileText, PackagePlus, PackageSearch, ShieldAlert, UsersRound } from 'lucide-react'
@@ -7,24 +7,30 @@ import { Badge, Segments, Tabs } from '../../shared/ui/ui'
 import { canAccessPath } from '../auth/auth-data'
 import { overviewTabs } from '../../app/navigation'
 import { useDemo } from '../../app/store'
-import { TODAY } from '../../data/data'
 import { formatReportDate } from '../reporting/reporting'
-import { dashboardHref, dashboardShift, getDashboardSummary, logbooks, recentLogbookEntries } from './dashboard-data'
+import { publishedDutyCounts } from '../personnel/deployment'
+import { dashboardHref, getDashboardSummary, logbooks, recentLogbookEntries } from './dashboard-data'
 import type { Logbook } from './dashboard-data'
 import './dashboard.css'
 
 const number=new Intl.NumberFormat('en-US')
 
 export default function Dashboard(){
-  const campusToday=useCampusDate()
-  const db=useDemo(),counts=getDashboardSummary(db,TODAY,campusToday)
+  const db=useDemo()
+  const {date:campusToday,time,seconds,at:now}=useCampusMinute()
+  const counts=getDashboardSummary(db,campusToday)
+  const today=db.getEffectiveDuties(campusToday,campusToday)
+  const onDuty=today.filter(row=>row.startAt<=now&&now<row.endAt)
+  const coverage={today:publishedDutyCounts(today,db.people),now:publishedDutyCounts(onDuty,db.people)}
+  const drillTime=today.some(row=>row.reassignment)&&!seconds.endsWith(':00')?seconds:time
   const [logbook,setLogbook]=useState<Logbook>('incidents')
   const recent=recentLogbookEntries(db,logbook)
   const cards=[
     {key:'visitors',label:'Visitor entries today',value:counts.visitors,note:`Admitted visits - ${formatReportDate(campusToday)} (Manila)`,action:'View visitor logbook',icon:DoorOpen,color:'blue',href:dashboardHref('/visitors',{view:'today-entries'})},
     {key:'incidents',label:'Incidents to follow up',value:counts.unresolved,note:'Open or monitored · all dates',action:'Review incidents',icon:ShieldAlert,color:'red',href:dashboardHref('/incidents',{view:'unresolved'})},
     {key:'items',label:'Found items to return',value:counts.awaitingReturn,note:'Awaiting return · all dates',action:'View found items',icon:PackageSearch,color:'amber',href:dashboardHref('/lost-found',{view:'awaiting-return'})},
-    {key:'guards',label:'Guards scheduled',value:counts.scheduled,note:'6am–2pm · legacy planned duty',action:'View personnel assignments',icon:UsersRound,color:'teal',href:dashboardHref(personnelAssignmentsPath,{source:'legacy',date:TODAY,...dashboardShift})},
+    {key:'guards',label:'Scheduled Today',value:coverage.today.staff,note:'Eligible personnel across today’s effective duty windows',action:'View personnel assignments',icon:UsersRound,color:'teal',href:dashboardHref(personnelAssignmentsPath,{date:campusToday})},
+    {key:'on-duty',label:'Currently on Duty',value:coverage.now.staff,note:`Effective duty window at ${drillTime} · Attendance unverified`,action:'View current duty windows',icon:UsersRound,color:'teal',href:dashboardHref(personnelAssignmentsPath,{date:campusToday,time:drillTime,...(today.some(row=>row.reassignment)?{at:new Date(now).toISOString()}:{})})},
   ]
   const attention=[
     {key:'open',label:'Open incidents',value:counts.open,description:'Review cases that still need a response.',tone:'red',href:dashboardHref('/incidents',{view:'open'})},
@@ -35,14 +41,15 @@ export default function Dashboard(){
   const actions=[
     {label:'Record an incident',note:'Open a new incident report',icon:ShieldAlert,href:dashboardHref('/incidents',{action:'new'})},
     {label:'Record a lost or found item',note:'Add an item to the logbook',icon:PackagePlus,href:dashboardHref('/lost-found',{action:'new'})},
-    {label:'View personnel assignments',note:'See the recorded sample shift',icon:CalendarDays,href:dashboardHref(personnelAssignmentsPath,{source:'legacy',date:TODAY,...dashboardShift})},
+    {label:'View personnel assignments',note:'See today’s published duty windows',icon:CalendarDays,href:dashboardHref(personnelAssignmentsPath,{date:campusToday})},
     {label:'Prepare daily report',note:'Open the report setup for the sample date',icon:FileText,href:dashboardHref('/reports')},
   ]
 
   return <div className="dashboard-page">
     <div className="page-heading"><div><h1>Security Dashboard</h1><p>Review the logbooks and follow up on work that needs attention.</p></div><span className="data-badge">ILLUSTRATIVE DATA</span></div>
     <Tabs rows={overviewTabs.filter(tab=>canAccessPath(db.currentUser,tab.to))}/>
-    <div className="dashboard-date"><CalendarDays size={17} aria-hidden="true"/><strong>{formatReportDate(TODAY,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</strong><span>Duty schedule sample date; visitor totals use the current campus date</span></div>
+    <div className="dashboard-date"><CalendarDays size={17} aria-hidden="true"/><strong>{formatReportDate(campusToday,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</strong><span>Asia/Manila · Attendance is unverified</span></div>
+    {db.publishedUnavailable&&<p className="callout amber">A published schedule snapshot is unavailable. Its duties are excluded.</p>}
     <section className="summaries dashboard-summaries" aria-label="Operations summary">
       {cards.map(card=><Link to={card.href} className={`panel summary dashboard-kpi dashboard-${card.color}`} key={card.key} data-metric={card.key}>
         <div className="dashboard-kpi-heading"><h2>{card.label}</h2><card.icon size={20} aria-hidden="true"/></div>

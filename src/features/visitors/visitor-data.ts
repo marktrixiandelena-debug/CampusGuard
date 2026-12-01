@@ -1,4 +1,4 @@
-import type { Assignment, Person, Visit, VisitorAssignment } from '../../data/data.ts'
+import type { Assignment, OperationalAttribution, Person, Visit, VisitorAssignment } from '../../data/data.ts'
 import { canUseGate, hasPermission, mayViewVisit, securityGates } from '../auth/auth-data.ts'
 import type { SessionUser } from '../auth/auth-data.ts'
 
@@ -11,6 +11,7 @@ export const visitorGatePosts:Readonly<Record<string,string>>={}
 export const visitorName=(p:Pick<VisitorProfile,'firstName'|'middleName'|'lastName'>)=>[p.firstName,p.middleName,p.lastName].filter(Boolean).join(' ')
 const normalized=(s:string)=>s.trim().replace(/\s+/g,' ').toLowerCase()
 const identityReferral='This check-in could not be completed. Contact the Security Head for assistance.'
+export const checkoutReferral='Contact the Security Head to check out visitors recorded at another gate or departing through a gate you are not authorized to use.'
 
 export function monitoredVisits(actor:SessionUser|null,visits:readonly Visit[]):MonitoredVisit[]{
   if(!hasPermission(actor,'visitors.monitor'))return []
@@ -18,12 +19,9 @@ export function monitoredVisits(actor:SessionUser|null,visits:readonly Visit[]):
     ({id,date,time,gate,entryAt,exitAt,exitGate,status,outcome}))
 }
 
-export function visibleVisitorProfiles(actor:SessionUser|null,profiles:VisitorProfile[],visits:readonly Visit[]){
-  if(!hasPermission(actor,'visitors.identity.lookup'))return []
-  if(hasPermission(actor,'visitors.identity.lookup.all'))return profiles
-  // shortcut: returning identities require in-scope entry history until campus-wide identity lookup is designed.
-  const knownIds=new Set(visits.filter(visit=>visit.profileId&&mayViewVisit(actor,visit)).map(visit=>visit.profileId))
-  return profiles.filter(profile=>knownIds.has(profile.id))
+export function exactReturningProfiles(profiles:readonly VisitorProfile[],fullName:string){
+  const name=normalized(fullName)
+  return name.includes(' ')?profiles.filter(profile=>normalized(visitorName(profile))===name):[]
 }
 export function matchingVisitors(profiles:VisitorProfile[],query:string){
   const text=normalized(query)
@@ -62,11 +60,11 @@ export function snapshotVisitorAssignment(gate:string,date:string,time:string,as
   return {post,date,start:matching[0].start,end:matching[0].end,personIds:[...new Set(matching.map(a=>a.personId))]}
 }
 
-export type CheckInInput={profileId?:string;firstName:string;middleName:string;lastName:string;idType:string;purpose:string;idDeposited:string;gate:string;identityVerified:boolean}
+export type CheckInInput={profileId?:string;lookupToken?:string;firstName:string;middleName:string;lastName:string;idType:string;purpose:string;idDeposited:string;gate:string;identityVerified:boolean}
 export type CheckOutInput={visitId:string;gate:string;departed:boolean;idReturned:boolean}
-export type VisitorResult={requestId:string;ok:boolean;visitId?:string;message?:string;errors:Record<string,string>}
+export type VisitorResult={requestId:string;ok:boolean;visitId?:string;message?:string;errors:Record<string,string>;dutyId?:string}
 export type VisitorState={profiles:VisitorProfile[];visits:Visit[];result:VisitorResult|null}
-type TransactionContext={people:Person[];assignments:Assignment[];actor:SessionUser|null}
+type TransactionContext={people:Person[];assignments:Assignment[];actor:SessionUser|null;attribution?:OperationalAttribution;dutyId?:string;returningProfileId?:string}
 export type VisitorAction=({type:'checkIn';input:CheckInInput;visitId:string;newProfileId:string}|{type:'checkOut';input:CheckOutInput})&{requestId:string;at:string;context:TransactionContext}
 export function visitorReducer(state:VisitorState,action:VisitorAction):VisitorState{
   if(state.result?.requestId===action.requestId)return state
@@ -75,10 +73,13 @@ export function visitorReducer(state:VisitorState,action:VisitorAction):VisitorS
   const actor=action.context.actor
   const transactionPermission=action.type==='checkIn'?'visitors.checkIn':'visitors.checkOut'
   if(!actor)errors.form='Sign in before recording visitor transactions.'
-  if(!canUseGate(actor,input.gate,transactionPermission))errors.gate='Choose a gate authorized for your account.'
+  if(!canUseGate(actor,input.gate,transactionPermission))errors.gate=actor?.role==='Security Guard'
+    ?action.type==='checkOut'?checkoutReferral:'A published RFID entrance duty is required at the entry gate.'
+    :'Choose a gate authorized for your account.'
   if(actor?.role==='Security Guard'&&!action.context.people.some(p=>p.id===actor.personId&&p.status==='Active'))errors.form='Your personnel profile is unavailable. Contact the Security Head.'
   if(!Number.isFinite(Date.parse(action.at)))errors.form='The transaction time is invalid. Try again.'
-  const fail=():VisitorState=>({...state,result:{requestId:action.requestId,ok:false,errors}})
+  const result={requestId:action.requestId,dutyId:action.context.dutyId,errors}
+  const fail=():VisitorState=>({...state,result:{...result,ok:false}})
   if(!hasPermission(actor,transactionPermission))return fail()
   if(action.type==='checkIn'){
     const input=action.input
@@ -89,15 +90,16 @@ export function visitorReducer(state:VisitorState,action:VisitorAction):VisitorS
     if(!input.purpose.trim())errors.purpose='Enter the purpose of the visit.'
     if(!['Yes','No'].includes(input.idDeposited))errors.idDeposited='Choose whether an ID was deposited.'
     if(input.identityVerified!==true)errors.identityVerified='Verify the visitor identity before check-in.'
-    const visibleProfiles=visibleVisitorProfiles(actor,state.profiles,state.visits)
-    const saved=input.profileId?visibleProfiles.find(p=>p.id===input.profileId):undefined
+    const saved=input.profileId&&(fullLookup||input.profileId===action.context.returningProfileId)
+      ?state.profiles.find(p=>p.id===input.profileId):undefined
     const names={firstName:input.firstName.trim().replace(/\s+/g,' '),middleName:input.middleName.trim().replace(/\s+/g,' '),lastName:input.lastName.trim().replace(/\s+/g,' ')}
     const name=visitorName(names)
     if(input.profileId&&(!saved||normalized(visitorName(saved))!==normalized(name)))errors.profile=!saved&&!fullLookup
       ?identityReferral:'The selected profile no longer matches these names. Clear the selection and search again.'
     const duplicate=!input.profileId&&state.profiles.find(p=>normalized(visitorName(p))===normalized(name)&&p.idType===input.idType)
-    if(duplicate)errors.profile=visibleProfiles.includes(duplicate)
-      ?'An existing profile has this name and ID type. Search and explicitly select the correct visitor instead of creating a duplicate.':identityReferral
+    if(duplicate)errors.profile=fullLookup
+      ?'An existing profile has this name and ID type. Search and explicitly select the correct visitor instead of creating a duplicate.'
+      :identityReferral
     const activeVisit=state.visits.find(v=>v.status==='Inside'&&saved&&v.profileId===saved.id)
     if(activeVisit)errors.form=fullLookup||mayViewVisit(actor,activeVisit)?'This visitor is already recorded Inside. Check the existing visit before continuing.':identityReferral
     // shortcut: legacy identity uses name + ID type; replace with profile references when legacy records are linked.
@@ -108,15 +110,16 @@ export function visitorReducer(state:VisitorState,action:VisitorAction):VisitorS
     if(Object.keys(errors).length)return fail()
     const profile=saved||{id:action.newProfileId,...names,idType:input.idType}
     const when=campusDateTime(new Date(action.at))
-    const visit:Visit={id:action.visitId,profileId:profile.id,name,identification:input.idType,date:when.date,time:when.time,gate:input.gate,purpose:input.purpose.trim(),vehicle:'No',pass:'None',status:'Inside',outcome:'Entered',entryAt:action.at,entryGuardId:actor?.role==='Security Guard'?actor.personId:undefined,entryActorId:actor!.accountId,idDeposited:input.idDeposited==='Yes',idReturned:false,entryAssignment:snapshotVisitorAssignment(input.gate,when.date,when.time,action.context.assignments)}
-    return {profiles:saved?state.profiles:[profile,...state.profiles],visits:[visit,...state.visits],result:{requestId:action.requestId,ok:true,visitId:visit.id,message:`${name} checked in successfully.`,errors:{}}}
+    const visit:Visit={id:action.visitId,profileId:profile.id,name,identification:input.idType,date:when.date,time:when.time,gate:input.gate,purpose:input.purpose.trim(),vehicle:'No',pass:'None',status:'Inside',outcome:'Entered',entryAt:action.at,entryGuardId:actor?.role==='Security Guard'?actor.personId:undefined,entryActorId:actor!.accountId,idDeposited:input.idDeposited==='Yes',idReturned:false,entryAssignment:snapshotVisitorAssignment(input.gate,when.date,when.time,action.context.assignments),entryAttribution:action.context.attribution}
+    return {profiles:saved?state.profiles:[profile,...state.profiles],visits:[visit,...state.visits],result:{...result,ok:true,visitId:visit.id,message:`${name} checked in successfully.`}}
   }
   const visit=state.visits.find(v=>v.id===action.input.visitId&&mayViewVisit(actor,v))
-  if(!visit||!canCheckOut(visit))errors.form='Only a visitor currently Inside with an admitted entry can be checked out. This visit may already have changed.'
+  if(!visit||!canCheckOut(visit))errors.form=!visit&&actor?.role==='Security Guard'
+    ?checkoutReferral:'Only a visitor currently Inside with an admitted entry can be checked out. This visit may already have changed.'
   if(action.input.departed!==true)errors.departed='Confirm that the visitor has departed.'
   if(visit?.entryAt&&Date.parse(action.at)<Date.parse(visit.entryAt))errors.form='Exit time cannot be earlier than entry. Check the device clock.'
   if(Object.keys(errors).length||!visit)return fail()
   const when=campusDateTime(new Date(action.at))
-  const updated:Visit={...visit,status:'Exited',exitAt:action.at,exitGate:input.gate,exitGuardId:actor?.role==='Security Guard'?actor.personId:undefined,exitActorId:actor!.accountId,exitAssignment:snapshotVisitorAssignment(input.gate,when.date,when.time,action.context.assignments),...(visit.idDeposited===true?{idReturned:visit.idReturned===true||action.input.idReturned===true}:{})}
-  return {...state,visits:state.visits.map(v=>v.id===visit.id?updated:v),result:{requestId:action.requestId,ok:true,visitId:visit.id,message:`${visit.name} checked out.${visit.idDeposited===true&&!updated.idReturned?' ID return remains unresolved.':''}`,errors:{}}}
+  const updated:Visit={...visit,status:'Exited',exitAt:action.at,exitGate:input.gate,exitGuardId:actor?.role==='Security Guard'?actor.personId:undefined,exitActorId:actor!.accountId,exitAssignment:snapshotVisitorAssignment(input.gate,when.date,when.time,action.context.assignments),exitAttribution:action.context.attribution,...(visit.idDeposited===true?{idReturned:visit.idReturned===true||action.input.idReturned===true}:{})}
+  return {...state,visits:state.visits.map(v=>v.id===visit.id?updated:v),result:{...result,ok:true,visitId:visit.id,message:`${visit.name} checked out.${visit.idDeposited===true&&!updated.idReturned?' ID return remains unresolved.':''}`}}
 }

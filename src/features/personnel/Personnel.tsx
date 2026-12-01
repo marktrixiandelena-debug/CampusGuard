@@ -3,8 +3,9 @@ import { ResponsiveRecords } from '../../shared/ui/ResponsiveRecords'
 import { SortHeading, RecordPagination, RecordEmpty } from '../../shared/ui/RecordTableTools'
 import { useRecordPage, compareLogbookRecords } from '../../shared/hooks/useRecordPage'
 import { useSummaryHref } from '../../shared/hooks/useSummaryHref'
+import { useCampusMinute } from '../../shared/hooks/useCampusDate'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { CalendarClock, CircleCheck, MapPin } from 'lucide-react'
+import { CalendarClock, CircleCheck } from 'lucide-react'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
 import type { FormEvent, ReactNode } from 'react'
 import { useDemo } from '../../app/store'
@@ -18,12 +19,16 @@ import { useLogbookFilters } from '../../shared/hooks/useLogbookFilters'
 import { DashboardContext } from '../dashboard/DashboardContext'
 import { isReportDate } from '../reporting/reporting'
 import PersonnelActivityHistory from './PersonnelActivityHistory'
-import { newWeeklySchedulePath, weeklyDraftPath, weeklySchedulePath, WeeklyDutyRecords, WeeklyDutyWorkspace } from './WeeklyDutySchedule'
+import { newWeeklySchedulePath, weeklyDraftPath, weeklySchedulePath, WeeklyDutyRecords, WeeklyDutyWorkspace, WeeklyScheduleReview } from './WeeklyDutySchedule'
+import { weeklyEditable } from './weekly-draft'
 import { personnelActivity } from './personnel-activity'
 import { dashboardShift } from '../dashboard/dashboard-data'
 import { canAccessPath, canDeactivatePersonnel, hasPermission, resolveSession } from '../auth/auth-data'
-import { campusDateTime } from '../visitors/visitor-data'
 import PersonnelAssignments from './PersonnelAssignments'
+import { ownPublishedDutySchedules, publishedDuties, publishedDutyCounts } from './deployment'
+import { coverageInstant, effectiveDutyTour, effectiveDutyWindows } from './reassignment'
+import { campusDateTime } from '../visitors/visitor-data'
+import { formatDutyTour } from './weekly-duty-template'
 type Stage='register'|'profile'|null
 function requestedSchedule(params:URLSearchParams){
   const date=params.get('date')||TODAY,start=params.get('start')||dashboardShift.start,end=params.get('end')||dashboardShift.end
@@ -123,10 +128,23 @@ export default function Personnel(){
     previousPhotoMode.current=photoMode
   },[stage,photoMode])
   useEffect(()=>()=>{photoRead.current++},[])
-  const current=db.assignments.filter(a=>a.date===date&&a.start===start&&a.end===end)
-  const profileAssignment=current.find(assignment=>assignment.personId===person?.id)
+  const {date:campusToday,time:campusTime}=useCampusMinute()
+  const selectedDate=params.get('assignmentDate')||campusToday
+  const profileDate=isReportDate(selectedDate)?selectedDate:campusToday
+  const wantedTime=params.get('assignmentTime')||''
+  const profileAt=coverageInstant(profileDate,wantedTime,params.get('assignmentAt'))
+  const profileTime=Number.isFinite(profileAt)?wantedTime:''
+  const originalProfile=params.get('assignmentSource')==='scheduled'
+  const current=canReadDeployment?db.getEffectiveDuties(campusToday,campusToday):[]
+  const coverage=publishedDutyCounts(current,db.people)
+  const personnelSchedules=canReadDeployment&&person?ownPublishedDutySchedules(db.publishedSchedules,person.id):[]
+  const profileOptions={personId:person?.id,at:profileTime?profileAt:undefined}
+  const profileAssignments=stage==='profile'&&profileTab==='Assignments'&&canReadDeployment&&person?
+    originalProfile?effectiveDutyWindows(personnelSchedules,[],profileDate,profileDate,profileOptions):
+      db.getEffectiveDuties(profileDate,profileDate,profileOptions):[]
+  const effectiveDutyLabel=(id:string)=>[...new Set(current.filter(row=>row.personnel?.id===id).map(row=>row.duty.name))].join(', ')||'Not scheduled'
   const otherAssignments=canReadDeployment&&stage==='profile'&&profileTab==='Assignments'
-    ?db.assignments.filter(assignment=>assignment.personId===person?.id&&assignment.id!==profileAssignment?.id)
+    ?db.assignments.filter(assignment=>assignment.personId===person?.id)
       .sort((a,b)=>(b.date+b.start).localeCompare(a.date+a.start))
     :[]
   const profileActivity=canReadActivity&&stage==='profile'&&profileTab==='Activity'&&person
@@ -143,7 +161,7 @@ export default function Personnel(){
     setStage(null);setError('');clearUncIdError();resetPhoto();setFailedPhoto('');setPhotoMode(null);setProfileTab('Profile');setProfileEditing(false);setConfirmation(null)
     if(mode==='personnel'&&params.has('profile')){
       const next=new URLSearchParams(params)
-      for(const key of ['profile','assignmentDate','assignmentTime'])next.delete(key)
+      for(const key of ['profile','assignmentDate','assignmentTime','assignmentAt','assignmentSource'])next.delete(key)
       navigate({search:next.toString()},{replace:true})
     }
   }
@@ -165,8 +183,8 @@ export default function Personnel(){
   const linkedAccount=db.accounts.find(account=>!!person&&account.personId===person.id)
   const linkedAccess=linkedAccount&&resolveSession(db.accounts,linkedAccount.id,db.people)
   const canDeactivate=!!person&&canDeactivatePersonnel(db.accounts,person.id)
-  const campusNow=confirmation==='deactivate'?campusDateTime():null
-  const retainedUpcoming=campusNow?db.assignments.filter(a=>a.personId===person?.id&&(a.date>campusNow.date||a.date===campusNow.date&&a.end>campusNow.time)).sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start)):[]
+  const retainedUpcoming=confirmation==='deactivate'?publishedDuties(personnelSchedules,campusToday,'9999-12-31','',46)
+    .filter(row=>row.endDate+'T'+row.duty.end>campusToday+'T'+campusTime):[]
   function resetPhoto(value?:string){
     photoRead.current++
     setPhoto(value)
@@ -281,15 +299,16 @@ export default function Personnel(){
   if(draftRoute&&!weeklyDraft)return <Navigate to={weeklySchedulePath} replace state={{missingDraft:true}}/>
   if(weeklyRecords||weeklyWorkspace||weeklyDraft)return <>
     <Tabs rows={personnelTabs.filter(tab=>canAccessPath(db.currentUser,tab.to))} className="personnel-tabs"/>
-    {weeklyWorkspace||weeklyDraft?<WeeklyDutyWorkspace key={weeklyDraft?.id??'new'} people={db.people} draft={weeklyDraft}/>:<WeeklyDutyRecords/>}
+    {weeklyDraft&&!weeklyEditable(weeklyDraft)?<WeeklyScheduleReview key={weeklyDraft.id+':'+weeklyDraft.revision} draft={weeklyDraft}/>:
+      weeklyWorkspace||weeklyDraft?<WeeklyDutyWorkspace key={weeklyDraft?weeklyDraft.id+':'+weeklyDraft.revision:'new'} people={db.people} draft={weeklyDraft}/>:<WeeklyDutyRecords/>}
   </>
   if(route!=='/personnel'&&route!=='/personnel/activity-history')return <Navigate to="/dashboard" replace/>
   return <><DashboardContext/><Heading title="Security Personnel" subtitle={canEditPersonnel?'Manage personnel, scheduled shifts, campus posts and assignment history.':'View the personnel directory and work profiles.'} action={canEditPersonnel&&<button className="primary" onClick={()=>{mutationPending.current=false;setNotice('');setStage('register')}}>＋ Add Personnel</button>}/>
   {notice&&stage!=='profile'&&<p className="callout green" role="status">{notice}</p>}
-  <Stats title="Personnel overview" metadata={canReadDeployment&&<>Selected schedule: {dateLabel(date)} &middot; {start} to {end}</>} context={canReadDeployment?'Scheduled duty is not verified attendance. Active Personnel covers the entire directory.':undefined} rows={[
-...(canReadDeployment?[{label:'Guards Scheduled',value:new Set(current.map(a=>a.personId)).size,note:'Selected shift; scheduled duty is not attendance',action:'View duty roster',href:summaryHref(personnelAssignmentsPath,{source:'legacy',date,start,end})}]:[]),
-{label:'Active Personnel',value:db.people.filter(p=>p.status==='Active').length,note:'Active profiles across the directory',action:'View active personnel',href:summaryHref('/personnel',canReadDeployment?{date,start,end,status:'Active'}:{status:'Active'})},
-...(canReadDeployment?[{label:'Locations with Assignments',value:new Set(current.map(a=>a.location)).size,note:'Selected shift; does not confirm required-post coverage',action:'View personnel assignments',href:summaryHref(personnelAssignmentsPath,{source:'legacy',date,start,end})}]:[])]}/><Tabs rows={personnelTabs.filter(tab=>canAccessPath(db.currentUser,tab.to))} className="personnel-tabs"/>
+  <Stats title="Personnel overview" metadata={canReadDeployment&&<>{dateLabel(campusToday)} &middot; Asia/Manila</>} context={canReadDeployment?'Published duty windows describe planned coverage. Attendance is unverified.':undefined} rows={[
+...(canReadDeployment?[{label:'Scheduled Today',value:coverage.staff,note:'Eligible personnel across today’s published duty windows',action:'View duty roster',href:summaryHref(personnelAssignmentsPath,{date:campusToday})}]:[]),
+{label:'Active Personnel',value:db.people.filter(p=>p.status==='Active').length,note:'Active profiles across the directory',action:'View active personnel',href:summaryHref('/personnel',{status:'Active'})},
+...(canReadDeployment?[{label:'Published Duties Today',value:current.length,note:`${coverage.vacant} vacant · ${coverage.unavailable} unavailable`,action:'View personnel assignments',href:summaryHref(personnelAssignmentsPath,{date:campusToday})}]:[])]}/><Tabs rows={personnelTabs.filter(tab=>canAccessPath(db.currentUser,tab.to))} className="personnel-tabs"/>
   {mode==='personnel'&&<Panel title="Personnel Directory" className="personnel-directory" action={<small className="muted" aria-live="polite">{rows.length} of {db.people.length} personnel</small>}>
     <div className="filter-row directory-filters">
       <SearchBox value={search} change={setSearch} placeholder="Search UNC ID, name or position..."/>
@@ -298,9 +317,9 @@ export default function Personnel(){
       <Select label="Sort personnel" value={directoryFilters.sort} change={value=>directoryFilter('sort',value)} options={directorySorts}/><Segments responsiveTableLabel label="Display mode" options={['Table','Grid']} value={view} change={v=>setView(v as 'Table'|'Grid')}/>
       {directoryFiltered&&<button className="text-button directory-reset" onClick={clearDirectory}>Clear filters</button>}
     </div>
-    {view==='Table'?<ResponsiveRecords label="Personnel directory" records={directoryPage.rows.map(p=>({id:p.id,title:p.name,badges:<Badge value={p.status}/>,metadata:[{label:'Position',value:p.position+' · '+designationLabel(p)},...(p.organizationalResponsibility?[{label:'Responsibility',value:p.organizationalResponsibility}]:[]),{label:'UNC ID Number',value:p.uncId},...(canReadDeployment?[{label:'Shift post',value:current.find(a=>a.personId===p.id)?.location||'Not scheduled'}]:[])],actions:<button className="outline" onClick={()=>openProfile(p)} aria-label={`View profile for ${p.name}`}>View profile</button>}))} empty={<RecordEmpty total={db.people.length} active={directoryFiltered} noun="personnel" clear={clearDirectory}/>}><div className="table-scroll" tabIndex={0} role="region" aria-label="Personnel directory table"><table className="directory-table"><colgroup>{(canReadDeployment?[25,20,17,15,10,13]:[32,23,20,10,15]).map((width,index)=><col key={index} style={{width:width+'%'}}/>)}</colgroup><thead><tr>{['Personnel','Position / Designation','Organizational responsibility',...(canReadDeployment?['Scheduled post']:[]),'Status','Actions'].map(h=><SortHeading key={h} label={h} pair={directoryColumns[h]} value={directoryFilters.sort} change={value=>directoryFilter('sort',value)}/>)}</tr></thead><tbody>{rows.length?directoryPage.rows.map(p=><tr key={p.id} data-record-id={p.id}>
+    {view==='Table'?<ResponsiveRecords label="Personnel directory" records={directoryPage.rows.map(p=>({id:p.id,title:p.name,badges:<Badge value={p.status}/>,metadata:[{label:'Position',value:p.position+' · '+designationLabel(p)},...(p.organizationalResponsibility?[{label:'Responsibility',value:p.organizationalResponsibility}]:[]),{label:'UNC ID Number',value:p.uncId},...(canReadDeployment?[{label:'Effective duties today',value:effectiveDutyLabel(p.id)}]:[])],actions:<button className="outline" onClick={()=>openProfile(p)} aria-label={`View profile for ${p.name}`}>View profile</button>}))} empty={<RecordEmpty total={db.people.length} active={directoryFiltered} noun="personnel" clear={clearDirectory}/>}><div className="table-scroll" tabIndex={0} role="region" aria-label="Personnel directory table"><table className="directory-table"><colgroup>{(canReadDeployment?[25,20,17,15,10,13]:[32,23,20,10,15]).map((width,index)=><col key={index} style={{width:width+'%'}}/>)}</colgroup><thead><tr>{['Personnel','Position / Designation','Organizational responsibility',...(canReadDeployment?['Effective duties today']:[]),'Status','Actions'].map(h=><SortHeading key={h} label={h} pair={directoryColumns[h]} value={directoryFilters.sort} change={value=>directoryFilter('sort',value)}/>)}</tr></thead><tbody>{rows.length?directoryPage.rows.map(p=><tr key={p.id} data-record-id={p.id}>
       <td><div className="directory-person"><span className="directory-avatar" aria-hidden="true">{p.photo?<img src={p.photo} alt=""/>:p.name.split(' ').filter(Boolean).map(n=>n[0]).filter((_,i,a)=>i===0||i===a.length-1).join('')}</span><div><button className="text-button directory-name" onClick={()=>openProfile(p)}>{p.name}</button><small className="directory-id">{p.uncId}</small></div></div></td>
-      <td>{p.position}<small className="muted block">{designationLabel(p)}</small></td><td>{responsibilityLabel(p)}</td>{canReadDeployment&&<td>{current.find(a=>a.personId===p.id)?.location||<span className="muted">Not scheduled</span>}</td>}<td><Badge value={p.status}/></td><td><button className="text-button directory-view" aria-label={`View profile for ${p.name}`} onClick={()=>openProfile(p)}>View profile <span aria-hidden="true">→</span></button></td>
+      <td>{p.position}<small className="muted block">{designationLabel(p)}</small></td><td>{responsibilityLabel(p)}</td>{canReadDeployment&&<td>{effectiveDutyLabel(p.id)}</td>}<td><Badge value={p.status}/></td><td><button className="text-button directory-view" aria-label={`View profile for ${p.name}`} onClick={()=>openProfile(p)}>View profile <span aria-hidden="true">→</span></button></td>
     </tr>):<tr><td colSpan={canReadDeployment?6:5} className="empty"><RecordEmpty total={db.people.length} active={directoryFiltered} noun="personnel" clear={clearDirectory}/></td></tr>}</tbody></table></div></ResponsiveRecords>:<div className="item-grid">{directoryPage.rows.map(p=><article className="item-card personnel-card" key={p.id}><div className="item-photo">{p.photo?<img src={p.photo} alt={`${p.name} personnel photo`}/>:<span aria-label="No photo">No photo</span>}</div><div className="item-info"><div className="module-heading"><h3>{p.name}</h3><Badge value={p.status}/></div><p>{p.position} · {designationLabel(p)}</p>{p.organizationalResponsibility&&<p>{p.organizationalResponsibility}</p>}<small className="muted block">{p.uncId}</small><button className="outline" onClick={()=>openProfile(p)}>View Profile</button></div></article>)}{!rows.length&&<div className="directory-empty empty"><RecordEmpty total={db.people.length} active={directoryFiltered} noun="personnel" clear={clearDirectory}/></div>}</div>}
   <RecordPagination {...directoryPage} total={rows.length} change={directoryFilter}/></Panel>}
   {mode==='activity-history'&&<PersonnelActivityHistory/>}
@@ -369,11 +388,16 @@ export default function Personnel(){
       </div>
     </section>
     {canReadDeployment&&<section className="personnel-profile-panel" id="personnel-panel-Assignments" role="tabpanel" aria-labelledby="personnel-tab-Assignments" hidden={profileTab!=='Assignments'} tabIndex={0}>
-      <h3>Selected Assignment</h3>
-      <p className="personnel-assignment-line"><MapPin size={16} aria-hidden="true"/><strong>{profileAssignment?.location||'Not scheduled for this shift'}</strong></p>
-      <p className="personnel-assignment-line"><CalendarClock size={16} aria-hidden="true"/><span>{dateLabel(date)} &middot; {start} to {end}</span></p>
-      <p className="muted">Scheduled shifts do not verify attendance.</p>
-      {otherAssignments.length>0&&<><h3>Other scheduled assignments</h3><ul className="personnel-profile-assignments">{otherAssignments.map(assignment=><li key={assignment.id}><strong>{assignment.location}</strong><span>{dateLabel(assignment.date)} &middot; {assignment.start} to {assignment.end}</span></li>)}</ul></>}
+      <h3>{originalProfile?'Original Published assignments':'Effective assignments'}</h3>
+      <p className="personnel-assignment-line"><CalendarClock size={16} aria-hidden="true"/><span>{dateLabel(profileDate)}{profileTime&&` · ${profileTime}`} · Asia/Manila</span></p>
+      {profileAssignments.length?<ul className="personnel-profile-assignments">{profileAssignments.map(row=><li key={row.id}>
+        <strong>{row.duty.name}</strong><span>{dateLabel(campusDateTime(new Date(row.startAt)).date)} · {effectiveDutyTour(row)}
+          {campusDateTime(new Date(row.startAt)).date!==campusDateTime(new Date(row.endAt)).date?' · Ends next day':''}</span>
+        {row.reassignment&&<Badge value="Temporary reassignment"/>}
+      </li>)}</ul>:<p>No published assignments for this period.</p>}
+      {profileAssignments.length>0&&profileDate>=campusToday&&person.status!=='Active'&&<p className="callout amber">Personnel unavailable for effective coverage.</p>}
+      <p className="muted">Attendance is unverified.</p>
+      {otherAssignments.length>0&&<details><summary>Legacy assignment history</summary><ul className="personnel-profile-assignments">{otherAssignments.map(assignment=><li key={assignment.id}><strong>{assignment.location}</strong><span>{dateLabel(assignment.date)} · {assignment.start} to {assignment.end}</span></li>)}</ul></details>}
     </section>}
     {canReadActivity&&<section className="personnel-profile-panel" id="personnel-panel-Activity" role="tabpanel" aria-labelledby="personnel-tab-Activity" hidden={profileTab!=='Activity'} tabIndex={0}>
       <p className="muted">Visitor transactions and incident assignments linked to this person.</p>
@@ -383,7 +407,7 @@ export default function Personnel(){
     </section>}
     <footer><button type="button" className="outline" onClick={dismiss}>Close</button>{canReadDeployment&&profileTab==='Assignments'&&<button type="button" className="primary" onClick={()=>{
       const next=new URLSearchParams({person:person.id})
-      for(const [source,target] of [['assignmentDate','date'],['assignmentTime','time']]){const value=params.get(source);if(value)next.set(target,value)}
+      for(const [source,target] of [['assignmentDate','date'],['assignmentTime','time'],['assignmentAt','at'],['assignmentSource','source']]){const value=params.get(source);if(value)next.set(target,value)}
       close();navigate({pathname:personnelAssignmentsPath,search:next.toString()})
     }}>View Assignments</button>}</footer>
   </div>)}
@@ -395,7 +419,8 @@ export default function Personnel(){
         <p>This person will be unavailable for new assignments. Existing schedules and operational records will be retained.</p>
         {linkedAccount&&<p>The linked account will lose access while the profile is inactive. Its enabled setting will stay as recorded.</p>}
         <h3>Current and upcoming assignments</h3>
-        {retainedUpcoming.length?<ul className="personnel-profile-assignments">{retainedUpcoming.map(a=><li key={a.id}><strong>{a.location}</strong><span>{dateLabel(a.date)} · {a.start} to {a.end}</span></li>)}</ul>:<p>No current or upcoming assignments recorded.</p>}
+        {retainedUpcoming.length?<><ul className="personnel-profile-assignments">{retainedUpcoming.slice(0,20).map(row=><li key={row.id}><strong>{row.duty.name}</strong><span>{dateLabel(row.date)} · {formatDutyTour(row.duty)}{row.date!==row.endDate?' · Ends next day':''}</span></li>)}</ul>
+          {retainedUpcoming.length>20&&<p>More upcoming published duties are recorded.</p>}</>:<p>No current or upcoming published assignments.</p>}
       </>:<p>This restores eligibility for new assignments. Any disabled Guard account stays disabled, and affected rosters need to be checked again.</p>}
     </>}
     <footer>

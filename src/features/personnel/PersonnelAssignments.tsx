@@ -6,14 +6,16 @@ import { Badge, Field, Heading, SearchBox, Segments } from '../../shared/ui/ui'
 import { formatReportDate, isReportDate } from '../reporting/reporting'
 import { weeklyDraftPath } from './WeeklyDutySchedule'
 import { formatDutyTour } from './weekly-duty-template'
-import { validDeploymentTime, weeklyDeployment } from './deployment'
+import { publishedDutyCounts, validDeploymentTime } from './deployment'
+import { campusInstant, coverageInstant, effectiveDutyTour, effectiveDutyWindows } from './reassignment'
+import { campusDateTime } from '../visitors/visitor-data'
 import { hasPermission } from '../auth/auth-data'
 import { CampusMap, ManageCampusMap } from './CampusMap'
 import './personnel-assignments.css'
 
 type DeploymentRow = {
   id:string; name?:string; personId?:string; designation?:string; duty:string; description?:string;
-  hours:string; carry?:boolean; overnight?:boolean; locations:string[]; postIds:string[];
+  hours:string; carry?:boolean; overnight?:boolean; unavailable?:boolean; locations:string[]; postIds:string[]; change?:string;
 }
 
 export default function PersonnelAssignments(){
@@ -21,18 +23,24 @@ export default function PersonnelAssignments(){
   const [params,setParams]=useSearchParams()
   const [managing,setManaging]=useState(false)
   const legacy=params.get('source')==='legacy'
+  const original=params.get('source')==='scheduled'
   const suppliedDate=params.get('date')||''
   const date=isReportDate(suppliedDate)?suppliedDate:today
   const suppliedTime=params.get('time')||''
-  const time=validDeploymentTime(suppliedTime)?suppliedTime:''
+  const time=Number.isFinite(campusInstant(date,suppliedTime))?suppliedTime:''
   const search=params.get('search')||'',personId=params.get('person')||''
   const start=params.get('start')||'',end=params.get('end')||''
   const legacyShift=validDeploymentTime(start)&&validDeploymentTime(end)&&start<end
   const post=db.posts.find(item=>item.id===params.get('post'))
   const mode=params.get('view')==='map'||(!params.has('view')&&db.mapPhoto)?'Map View':'List View'
-  const candidates=legacy?[]:weeklyDeployment(db.weeklyDrafts,date,time)
-  const selected=candidates.length===1?candidates[0]:candidates.find(entry=>entry.roster.id===params.get('schedule'))
-  const roster=selected?.roster
+  const queryAt=time?coverageInstant(date,time,params.get('at')):undefined
+  const published=legacy?[]:original?effectiveDutyWindows(db.publishedSchedules,[],date,date,{at:queryAt}):
+    db.getEffectiveDuties(date,date,{at:queryAt})
+  const scheduleIds=new Set(published.map(row=>row.scheduleId))
+  const schedules=legacy?[]:db.publishedSchedules.filter(schedule=>scheduleIds.has(schedule.id)||(schedule.start<=date&&date<=schedule.end))
+  const peopleById=new Map(db.people.map(person=>[person.id,person]))
+  const coverage=publishedDutyCounts(published,db.people,date<today)
+  const coverageUnit=published.some(row=>row.reassignment)?'duty windows':'duties'
   const query=search.trim().toLowerCase()
 
   function update(values:Record<string,string>,replace=false){
@@ -47,11 +55,19 @@ export default function PersonnelAssignments(){
     return {id:a.id,personId:a.personId,name:person?.name??'Unknown personnel',designation:person?.designation,
       duty:'Guard assignment',hours:formatDutyTour(a),locations:[a.location],
       postIds:db.posts.filter(item=>item.legacyName===a.location).map(item=>item.id)}
-  }):(selected?.duties??[]).map(({duty,day,carry})=>{
+  }):published.map(row=>{
+    const {id,duty}=row
+    const assignee=row.personnel
+    const day=campusDateTime(new Date(row.startAt)).date
+    const endDate=campusDateTime(new Date(row.endAt)).date
     const postIds=db.dutyPostLinks[duty.number]??[]
-    return {id:day+'-'+duty.number,name:duty.personnel?.name,personId:duty.personnel?.id,designation:duty.personnel?.designation,
-      duty:duty.name,description:[duty.designation,duty.details].filter(Boolean).join(' · '),hours:formatDutyTour(duty),
-      carry,overnight:duty.end<duty.start,postIds,locations:db.posts.filter(item=>postIds.includes(item.id)).map(item=>item.name)}
+    const change=row.reassignment?(row.reassignment.kind==='source'
+      ?'Temporary vacancy · Scheduled: '+(duty.personnel?.name??'Vacant')
+      :'Temporary reassignment · Scheduled: '+(duty.personnel?.name??'Vacant')):undefined
+    return {id,name:assignee?.name,personId:assignee?.id,designation:assignee?.designation,
+      duty:duty.name,description:[duty.designation,duty.details].filter(Boolean).join(' · '),hours:effectiveDutyTour(row),
+      carry:day<date,overnight:day!==endDate,unavailable:date>=today&&!!assignee&&peopleById.get(assignee.id)?.status!=='Active',change,
+      postIds,locations:db.posts.filter(item=>postIds.includes(item.id)).map(item=>item.name)}
   })
   const uncIds=new Map(db.people.map(person=>[person.id,person.uncId]))
   const personnelMatches=rows.filter(row=>(!personId||row.personId===personId)&&
@@ -59,32 +75,31 @@ export default function PersonnelAssignments(){
   const atPost=post?rows.filter(row=>row.postIds.includes(post.id)):rows
   const visible=post?personnelMatches.filter(row=>row.postIds.includes(post.id)):personnelMatches
   const matchingPosts=new Set(personnelMatches.flatMap(row=>row.postIds))
-  const assigned=rows.filter(row=>row.personId).length
   const assignedAtPost=atPost.filter(row=>row.personId).length
   const personnelCount=new Set(rows.map(row=>row.personId).filter(Boolean)).size
   const empty=legacy&&!rows.length?'No legacy assignments for the selected date and time.':
-    !legacy&&!candidates.length?'No saved schedule for the selected date and time.':
-    !legacy&&!selected?'Choose a weekly schedule to view its duties.':
+    !legacy&&!schedules.length?'No published duties for the selected date and time.':
     !atPost.length?post?'No scheduled duties at this post for the selected time.':'No duties are scheduled for the selected time.':
     'No duties match the personnel filters.'
   const scheduleName=(start:string,end:string)=>formatReportDate(start)+' – '+formatReportDate(end)
 
   function profileLink(id:string){
-    return '/personnel?'+new URLSearchParams({profile:id,assignmentDate:date,...(time?{assignmentTime:time}:{})})
+    return '/personnel?'+new URLSearchParams({profile:id,assignmentDate:date,...(time?{assignmentTime:time,assignmentAt:new Date(queryAt!).toISOString()}:{}),
+      ...(original?{assignmentSource:'scheduled'}:{})})
   }
 
   return <section className="deployment">
-    <Heading title="Personnel Assignments" subtitle="View planned campus deployment. Scheduled duties do not confirm attendance."
+    <Heading title="Personnel Assignments" subtitle={legacy?'Review legacy assignment records. Attendance is unverified.':'Compare effective deployment with the original Published schedule. Attendance is unverified.'}
       action={hasPermission(db.currentUser,'deployment.map.write')&&<button className="outline" type="button" onClick={()=>setManaging(true)}>Manage Map</button>}/>
     <div className="panel deployment-filters">
-      <Field label="Assignment source"><select value={legacy?'legacy':'weekly'} onChange={e=>update({source:e.target.value==='legacy'?'legacy':'',schedule:'',start:'',end:''})}>
-        <option value="weekly">Weekly schedules</option><option value="legacy">Legacy assignments</option>
+      <Field label="Assignment source"><select value={legacy?'legacy':original?'scheduled':'weekly'} onChange={e=>update({source:e.target.value==='weekly'?'':e.target.value,schedule:'',start:'',end:''})}>
+        <option value="weekly">Effective coverage</option><option value="scheduled">Original Published schedule</option><option value="legacy">Legacy assignments</option>
       </select></Field>
-      <Field label="Campus date"><input type="date" value={date} onChange={e=>{if(isReportDate(e.target.value))update({date:e.target.value,schedule:''})}}/></Field>
-      <Field label="Time"><select value={time?'specific':'all'} onChange={e=>update({time:e.target.value==='specific'?'06:00':'',schedule:''})}>
+      <Field label="Campus date"><input type="date" value={date} onChange={e=>{if(isReportDate(e.target.value))update({date:e.target.value,at:'',schedule:''})}}/></Field>
+      <Field label="Time"><select value={time?'specific':'all'} onChange={e=>update({time:e.target.value==='specific'?'06:00':'',at:'',schedule:''})}>
         <option value="all">All Hours</option><option value="specific">Specific time</option>
       </select></Field>
-      {time&&<Field label="Campus time"><input type="time" value={time} onChange={e=>{if(validDeploymentTime(e.target.value))update({time:e.target.value,schedule:''})}}/></Field>}
+      {time&&<Field label="Campus time"><input type="time" step={time.length>5?1:60} value={time} onChange={e=>{if(Number.isFinite(campusInstant(date,e.target.value)))update({time:e.target.value,at:'',schedule:''})}}/></Field>}
       <div className="deployment-search"><SearchBox value={search} change={value=>update({search:value},true)} placeholder="Search name, UNC ID or designation"/></div>
       <Field label="Personnel"><select name="person" value={personId} onChange={e=>update({person:e.target.value})}>
         <option value="">All personnel</option>
@@ -94,11 +109,6 @@ export default function PersonnelAssignments(){
       <Field label="Campus post"><select value={post?.id??''} onChange={e=>update({post:e.target.value})}>
         <option value="">All posts</option>{db.posts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
       </select></Field>
-      {!legacy&&candidates.length>1&&<Field label="Weekly schedule"><select value={roster?.id??''} onChange={e=>update({schedule:e.target.value})}>
-        <option value="">Choose a schedule</option>{candidates.map(({roster:item,duties})=><option key={item.id} value={item.id}>
-          {scheduleName(item.start,item.end)} · Draft{duties.length&&duties.every(duty=>duty.carry)?' · Overnight carryover':''}
-        </option>)}
-      </select></Field>}
     </div>
     <div className="deployment-toolbar">
       <Segments label="Assignment view" options={['List View','Map View']} value={mode} change={value=>update({view:value==='Map View'?'map':'list'})}/>
@@ -112,13 +122,14 @@ export default function PersonnelAssignments(){
           <div><h2 id="deployment-results-title">{post?.name??'Scheduled deployment'}</h2>
             <p className="muted">{formatReportDate(date)} · {time||'All Hours'} · Asia/Manila</p>
           </div>
-          {legacy?<Badge value="Legacy assignments"/>:roster&&<Badge value="Draft"/>}
+          {legacy?<Badge value="Legacy assignments"/>:schedules.length>0&&<Badge value={original?'Original Published schedule':'Effective coverage'}/>}
         </header>
-        {roster&&<p className="deployment-source"><Link to={weeklyDraftPath+roster.id}>Weekly schedule · {scheduleName(roster.start,roster.end)}</Link></p>}
-        {(legacy||!!roster)&&<p className="deployment-count" role="status">{legacy?
+        {!legacy&&db.publishedUnavailable&&<p className="callout amber">A published schedule snapshot is unavailable. Its duties are excluded.</p>}
+        {schedules.map(schedule=><p key={schedule.id} className="deployment-source"><Link to={weeklyDraftPath+schedule.id}>Published schedule · {scheduleName(schedule.start,schedule.end)}</Link></p>)}
+        <p className="deployment-count" role="status">{legacy?
           `${personnelCount} personnel · ${rows.length} recorded assignments`:
-          `${assigned} assigned · ${rows.length-assigned} vacant · ${rows.length} duties`}{visible.length!==rows.length&&` · ${visible.length} shown`}</p>}
-        {post&&roster&&atPost.length>0&&<p className="deployment-count">At this post · {assignedAtPost} assigned · {atPost.length-assignedAtPost} vacant</p>}
+          `${coverage.staff} ${date<today?'recorded personnel':'eligible personnel'} · ${coverage.assigned} assigned · ${coverage.vacant} vacant${date>=today?` · ${coverage.unavailable} unavailable`:''} · ${rows.length} ${coverageUnit}`}{visible.length!==rows.length&&` · ${visible.length} shown`}</p>
+        {post&&!legacy&&atPost.length>0&&<p className="deployment-count">At this post · {assignedAtPost} assigned · {atPost.length-assignedAtPost} vacant</p>}
         {visible.length?<table className="deployment-table"><thead><tr>
           <th scope="col">Duty / Location</th><th scope="col">Tour of duty</th><th scope="col">Personnel</th>
         </tr></thead><tbody>{visible.map(row=><tr key={row.id} data-deployment-row={row.id}>
@@ -126,8 +137,8 @@ export default function PersonnelAssignments(){
           <td>{row.hours}{row.carry?<small>Continues from previous day</small>:row.overnight&&<small>Ends next day</small>}</td>
           <td>{row.personId&&row.name?<>
             {db.people.some(person=>person.id===row.personId)?<Link to={profileLink(row.personId)}>{row.name}</Link>:row.name}
-            {row.designation&&<small>{row.designation}</small>}<small>{legacy?'Recorded':'Assigned'}</small>
-          </>:<Badge value="Vacant"/>}</td>
+            {row.designation&&<small>{row.designation}</small>}<small>{legacy?'Legacy record':row.unavailable?'Personnel unavailable':'Assigned'}</small>
+          </>:<Badge value="Vacant"/>}{row.change&&<small>{row.change}</small>}</td>
         </tr>)}</tbody></table>:<p className="empty">{empty}</p>}
       </section>
     </div>

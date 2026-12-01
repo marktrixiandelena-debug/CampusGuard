@@ -3,6 +3,7 @@
   .desktop-records,.desktop-table-label{display:none}
   .mobile-records{display:block;min-width:0}
   .mobile-table-label{display:inline}
+}
   .mobile-record-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--border)}
   .mobile-record-list>li+li{border-top:1px solid var(--border)}
   .mobile-record{padding:16px 14px;min-width:0;color:var(--navy);background:var(--surface)}
@@ -17,4 +18,3 @@
   .mobile-record-actions{display:flex;flex-wrap:wrap;gap:8px}
   .mobile-record-actions button{flex:1 1 120px;min-height:44px;white-space:normal;font-size:13px;padding:10px 12px}
   .mobile-record-actions button:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
-}

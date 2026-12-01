@@ -1,10 +1,10 @@
 import { itemMatchState } from '../lost-found/item-matching.ts'
 import { visitorEntryTimestamp } from '../visitors/visitor-data.ts'
 import { TODAY } from '../../data/data.ts'
-import type { Assignment, Incident, Item, Visit } from '../../data/data.ts'
+import type { Incident, Item, Visit } from '../../data/data.ts'
 
 export const dashboardShift={start:'06:00',end:'14:00'}
-export type DashboardRecords={visits:Visit[];incidents:Incident[];items:Item[];assignments:Assignment[]}
+export type DashboardRecords={visits:Visit[];incidents:Incident[];items:Item[]}
 export type Logbook='incidents'|'visitors'|'items'
 export const logbooks:Record<Logbook,{label:string;path:string}>={
   incidents:{label:'Incidents',path:'/incidents'},
@@ -20,12 +20,11 @@ export function matchesIncidentStatus(incident:Incident,status:string){
 export function matchesItemStatus(item:Item,status:string){
   return status==='All'||(status==='Awaiting Return'?item.status==='In Custody':item.status===status)
 }
-export function getDashboardSummary(db:DashboardRecords,date=TODAY,visitorDate=date){
+export function getDashboardSummary(db:DashboardRecords,visitorDate=TODAY){
   return {
     visitors:db.visits.filter(v=>v.date===visitorDate&&v.outcome==='Entered').length,
     unresolved:db.incidents.filter(i=>matchesIncidentStatus(i,'Unresolved')).length,
     awaitingReturn:db.items.filter(i=>matchesItemStatus(i,'Awaiting Return')).length,
-    scheduled:new Set(db.assignments.filter(a=>a.date===date&&a.start===dashboardShift.start&&a.end===dashboardShift.end).map(a=>a.personId)).size,
     open:db.incidents.filter(i=>i.status==='Open').length,
     monitored:db.incidents.filter(i=>i.status==='Being Monitored').length,
     lostUnresolved:db.items.filter(i=>i.status==='Unresolved').length,

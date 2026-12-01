@@ -1,0 +1,34 @@
+.guard-shell{--guard-nav-height:calc(64px + env(safe-area-inset-bottom));min-height:100dvh}
+.guard-header{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 16px;background:var(--surface);border-bottom:1px solid var(--border);color:var(--navy)}
+.guard-header .identity{text-align:right}
+.guard-header .identity strong{white-space:normal;overflow-wrap:anywhere}
+.guard-shell main{max-width:720px;padding:20px 16px calc(var(--guard-nav-height) + 24px);outline:none}
+.guard-shell .page-heading{align-items:flex-start;gap:12px;margin-bottom:16px}
+.guard-shell .page-heading h1{font-size:clamp(1.4rem,5vw,1.8rem)}
+.guard-nav{position:fixed;inset:auto 0 0;z-index:10;background:var(--surface);border-top:1px solid var(--border);padding-bottom:env(safe-area-inset-bottom)}
+.guard-nav>div{max-width:720px;margin-inline:auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.guard-nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:63px;padding:6px;text-decoration:none;color:var(--text-secondary);font-size:.8125rem;font-weight:600;text-align:center}
+.guard-nav a[aria-current=page]{color:var(--selection-text);background:var(--selection-bg);box-shadow:inset 0 3px var(--selection-border)}
+.guard-nav a:focus-visible{outline-offset:-4px}
+.guard-shell :is(button,a.outline,a.primary,summary){min-height:44px}
+.guard-shell :is(input,select,textarea){font-size:1rem}
+.guard-shell :is(a,button,input,select,textarea,summary){scroll-margin-bottom:calc(var(--guard-nav-height) + 12px)}
+.guard-home-actions{display:grid;gap:8px;margin-block:12px 20px}
+.guard-home-actions a{display:flex;align-items:center;justify-content:center;min-height:44px;padding-inline:12px}
+.guard-home-actions :last-child{margin-bottom:0}
+.guard-panel-body{padding:0 16px 16px}
+.guard-panel-body .guard-home-actions{margin-bottom:0}
+.guard-profile{display:grid;gap:12px}
+.guard-profile dt,.guard-records :is(p,time){color:var(--text-secondary)}
+.guard-profile dd{margin:2px 0 0;overflow-wrap:anywhere}
+.guard-records{display:grid;gap:8px;list-style:none;margin:12px 0;padding:0}
+.guard-records li{display:grid;justify-items:start;gap:4px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-panel);background:var(--surface);overflow-wrap:anywhere}
+.guard-records li.guard-duty-today{background:var(--selection-bg);border-color:var(--selection-border)}
+.guard-records h2{font-size:1rem}
+.guard-records :is(p,time){font-size:.875rem;line-height:1.5}
+.guard-incident-options{margin-block:12px}
+.guard-incident-options summary{padding-block:10px;color:var(--navy);font-weight:600;cursor:pointer}
+@media(max-width:480px){
+  .guard-shell .page-heading{flex-wrap:wrap}
+  .guard-shell .guard-duty-list li{align-items:flex-start;flex-wrap:wrap}
+}

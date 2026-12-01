@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router'
 import { useDemo } from '../../app/store'
-import { accountName,hasPermission,securityGates } from './auth-data'
+import { accountName,hasPermission } from './auth-data'
 import type { AccountChange } from './auth-data'
 import { Badge,Field,Footer,Heading,Modal,Panel,SearchBox } from '../../shared/ui/ui'
 import './accounts.css'
 
-type AccountStage='create'|'access'|'reset'|'disable'|'formalReport'|null
+type AccountStage='create'|'reset'|'disable'|'formalReport'|null
 type ProvisionedRole=Extract<AccountChange,{kind:'create'}>['role']
 
 export default function GuardAccounts(){
@@ -42,14 +42,14 @@ export default function GuardAccounts(){
       {accounts.length?<ul className="account-list">{accounts.map(account=>{
         const person=db.people.find(row=>row.id===account.personId)
         return <li key={account.id}><div><h3>{accountName(account,db.people)}</h3><p>{account.role} &middot; UNC ID: {person?.uncId??'Not recorded'}</p>
-          {account.role==='Security Guard'&&<p>Authorized gates: {account.gates.join(', ')||'None'}</p>}
+          {account.role==='Security Guard'&&<p>Gate access follows published RFID entrance duties.</p>}
           <p>Formal report preparation &middot; {account.role==='Security Head'?'Inherent':account.prepareFormalReport?'Granted':'No grant'}</p></div>
           <div className="account-row-actions"><Badge value={!account.enabled?'Disabled':person?.status!=='Active'?'Personnel inactive':'Active'}/>
             <select aria-label={`Actions for ${person?.uncId??accountName(account,db.people)}`} value="" onChange={event=>{
               const value=event.target.value
               if(value==='enable'){open(null);commit({kind:'enabled',accountId:account.id,enabled:true})}
               else open(value as AccountStage,account.id)
-            }}><option value="" disabled>Actions</option>{account.role==='Security Guard'&&<option value="access">Edit Gate Access</option>}
+            }}><option value="" disabled>Actions</option>
               <option value="reset">{account.role==='Security Head'?'Change own password':account.role==='Security Guard'?'Reset PIN':'Reset Password'}</option>
               {account.role!=='Security Head'&&<><option value="formalReport">Formal report preparation</option>
                 <option value={account.enabled?'disable':'enable'}>{account.enabled?'Disable Account':'Enable Account'}</option></>}
@@ -59,13 +59,12 @@ export default function GuardAccounts(){
       })}</ul>:<div className="empty"><strong>No user accounts match your search.</strong>{search&&<button className="outline" onClick={()=>setSearch('')}>Clear search</button>}</div>}
     </Panel>
     {!stage&&result&&!result.ok&&<p className="error-text" role="alert">{Object.values(errors).join(' ')}</p>}
-    <p className="muted">Account access and scheduled duties are separate. Account and credential changes reset on refresh.</p>
-    {stage&&!result?.ok&&<Modal key={stage+'|'+selectedId} title={stage==='create'?'Create Account':stage==='access'?'Edit Gate Access':stage==='reset'?resetTitle:stage==='formalReport'?'Formal report preparation':'Disable Account'} close={()=>setStage(null)}>{dismiss=><>
+    <p className="muted">Account and credential changes reset on refresh.</p>
+    {stage&&!result?.ok&&<Modal key={stage+'|'+selectedId} title={stage==='create'?'Create Account':stage==='reset'?resetTitle:stage==='formalReport'?'Formal report preparation':'Disable Account'} close={()=>setStage(null)}>{dismiss=><>
       {stage==='create'&&!eligible.length?<><p>No active personnel without an account are available. Add an active personnel profile first, then return here.</p><Footer close={dismiss}/></>:<form noValidate ref={formRef} onSubmit={event=>{
         event.preventDefault()
         const data=new FormData(event.currentTarget),credential=String(data.get('credential')??'')
-        if(stage==='create')commit({kind:'create',role:createRole,personId:String(data.get('personId')??''),credential,gates:data.getAll('gates').map(String)})
-        else if(selected&&stage==='access')commit({kind:'access',accountId:selected.id,gates:data.getAll('gates').map(String)})
+        if(stage==='create')commit({kind:'create',role:createRole,personId:String(data.get('personId')??''),credential})
         else if(selected&&stage==='reset')commit({kind:'reset',accountId:selected.id,credential,confirmation:String(data.get('confirmation')??''),
           currentCredential:isHead?String(data.get('currentCredential')??''):undefined})
         else if(selected&&stage==='formalReport')commit({kind:'formalReport',accountId:selected.id,granted:!selected.prepareFormalReport})
@@ -99,14 +98,10 @@ export default function GuardAccounts(){
             maxLength={isPin?6:undefined} aria-invalid={!!errors.confirmation} aria-describedby={errors.confirmation?'account-confirmation-error':undefined}/>
           {errors.confirmation&&<small className="error-text" id="account-confirmation-error">{errors.confirmation}</small>}
         </Field>}
-        {((stage==='create'&&isPin)||stage==='access')&&<fieldset className="account-gates"><legend>Authorized Gates (optional)</legend>
-          {securityGates.map(gate=><label key={gate}><input name="gates" value={gate} type="checkbox" defaultChecked={stage==='access'&&selected?.gates.includes(gate)}/>{gate}</label>)}
-          {errors.gates&&<small className="error-text" role="alert">{errors.gates}</small>}
-        </fieldset>}
         {stage==='disable'&&<p>This person will lose access while their account is disabled. Existing records and duty assignments will be preserved.</p>}
         {stage==='formalReport'&&<p>{selected?.prepareFormalReport?'Remove the permission to prepare formal incident reports.':'Give this account permission to prepare formal incident reports.'} Their account role and workspace access will stay the same.</p>}
         {errors.form&&<p className="error-text account-form-error" role="alert" tabIndex={-1}>{errors.form}</p>}
-        <Footer close={dismiss}><button type="submit" className="primary" disabled={busy}>{busy?'Saving...':stage==='create'?'Create Account':stage==='access'?'Save Gate Access':stage==='reset'?resetTitle:stage==='formalReport'?grantAction:'Disable Account'}</button></Footer>
+        <Footer close={dismiss}><button type="submit" className="primary" disabled={busy}>{busy?'Saving...':stage==='create'?'Create Account':stage==='reset'?resetTitle:stage==='formalReport'?grantAction:'Disable Account'}</button></Footer>
       </form>}
     </>}</Modal>}
   </div>

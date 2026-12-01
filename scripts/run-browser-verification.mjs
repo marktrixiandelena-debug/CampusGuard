@@ -29,7 +29,7 @@ await build({
   mode: 'demo',
   resolve: { alias: [{
     find: /^\.\/initial-records$/,
-    replacement: fileURLToPath(new URL('./fixtures/sample-records.ts', import.meta.url)),
+    replacement: fileURLToPath(new URL('./fixtures/deployment-demo-records.ts', import.meta.url)),
   }] },
   build: { outDir },
 })

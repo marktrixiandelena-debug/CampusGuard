@@ -9,10 +9,10 @@ type MobileRecord={
   actions:ReactNode
 }
 
-export function ResponsiveRecords({label,records,empty,children}:{label:string;records:MobileRecord[];empty:ReactNode;children:ReactNode}){
+export function ResponsiveRecords({label,records,empty,children,listOnly=false}:{label:string;records:MobileRecord[];empty:ReactNode;children:ReactNode;listOnly?:boolean}){
   return <>
-    <div className="desktop-records">{children}</div>
-    <div className="mobile-records">
+    {!listOnly&&<div className="desktop-records">{children}</div>}
+    <div className={listOnly?undefined:'mobile-records'}>
       {records.length?<ul className="mobile-record-list" aria-label={label}>{records.map(record=><li key={record.id} data-record-id={record.id}>
         <article className="mobile-record">
           <h3>{record.title}</h3>

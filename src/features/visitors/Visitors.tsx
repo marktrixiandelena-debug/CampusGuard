@@ -7,10 +7,10 @@ import { useSummaryHref } from '../../shared/hooks/useSummaryHref'
 import { useEffect, useRef, useState } from 'react'
 import VisitorRegistration from './VisitorRegistration'
 import { useCampusDate } from '../../shared/hooks/useCampusDate'
-import { canCheckOut, campusDateTime, visitorGatePosts, visitorGates, visitorPeriodMatches, visitorSummary, visitorEntryTimestamp, visitorCustodyLabel } from './visitor-data'
+import { canCheckOut, campusDateTime, checkoutReferral, visitorGatePosts, visitorGates, visitorPeriodMatches, visitorSummary, visitorEntryTimestamp, visitorCustodyLabel } from './visitor-data'
 import type { MonitoredVisit } from './visitor-data'
 import { useDemo } from '../../app/store'
-import type { Visit } from '../../data/data'
+import type { OperationalAttribution, Visit } from '../../data/data'
 import { dateLabel } from '../../data/data'
 import { Badge, Field, Footer, Heading, Modal, Panel, SearchBox, Select, Stats } from '../../shared/ui/ui'
 import { FilterControl, FilterResults, FilterChips, MoreFiltersButton, QuickFilters } from '../../shared/ui/RecordFilters'
@@ -82,6 +82,12 @@ export default function Visitors(){
   const checkout=(visit:MonitoredVisit)=>{setSelectedId(visit.id);setStage('checkout')}
   const guardName=db.visitorPersonnelName
   const actorName=(accountId?:string,personId?:string)=>accountId?db.visitorActorName(accountId):guardName(personId)
+  const scheduledDuty=(attribution?:OperationalAttribution)=>attribution?.duty&&<>
+    <p>Published duty: {attribution.duty.description} &middot; {attribution.duty.start}–{attribution.duty.end}
+      {attribution.duty.date!==attribution.duty.endDate?' (ends next day)':''}</p>
+    <p>Schedule reference: {attribution.duty.scheduleId}</p>
+    {attribution.duty.reassignmentId&&<p>Temporary reassignment: {attribution.duty.reassignmentId}</p>}
+  </>
   const transactionTime=(at?:string)=>{if(!at)return 'Not Recorded';const value=campusDateTime(new Date(at));return dateLabel(value.date)+' '+value.seconds+' (Asia/Manila)'}
   const entryInfo=(visit:MonitoredVisit)=><><span className="visitor-date-line"><span>{dateLabel(visit.date)}</span><span className="visitor-clock">{visit.entryAt?campusDateTime(new Date(visit.entryAt)).seconds:visit.time}</span></span><small className="muted block">{visit.gate}</small></>
   const exitInfo=(visit:MonitoredVisit)=>{
@@ -93,6 +99,9 @@ export default function Visitors(){
   }
   const visitStatus=(visit:MonitoredVisit)=><><Badge value={visit.outcome==='Denied'?'Denied':visit.status}/><small className="visitor-outcome">{visit.outcome==='Denied'?'Visit: Not applicable':`Entry: ${visit.outcome}`}</small></>
   const snapshot=selected&&(rosterKind==='entry'?selected.entryAssignment:selected.exitAssignment)
+  const attribution=selected&&(rosterKind==='entry'?selected.entryAttribution:selected.exitAttribution)
+  const recordedDuty=attribution?.duty
+  const assignmentDate=(recordedDuty??snapshot)?.date
   const responsibleId=selected&&(rosterKind==='entry'?selected.entryGuardId:selected.exitGuardId)
   const actions=(visit:MonitoredVisit|Visit,mobile=false)=><><button className={mobile?'outline':'text-button'} onClick={()=>setSelected(visit)} aria-label={`View details for ${visitLabel(visit)}`}>{mobile?'View details':'View'}</button>{mayCheckOut(visit)&&<button className={mobile?'outline':'text-button'} onClick={()=>checkout(visit)} aria-label={`Check out ${visitLabel(visit)}`}>Check Out</button>}</>
   const headers=monitoring?['Visit reference','Entry','Exit','Status','Actions']:['Visitor','ID Type','Purpose','Entry','Exit','Status','ID Custody','Actions']
@@ -114,7 +123,8 @@ export default function Visitors(){
       {!monitoring&&<FilterControl label="Vehicle"><Select label="Vehicle" options={['Any vehicle','With vehicle','Without vehicle']} value={vehicle} change={setVehicle}/></FilterControl>}
     </div>
     <FilterChips filters={activeFilters}/>
-    <ResponsiveRecords label="Visitor records" records={pagination.rows.map(v=>({id:v.id,title:visitLabel(v),badges:visitStatus(v),metadata:[...('name' in v?[{label:'Visit ID',value:v.id},{label:'Purpose',value:v.purpose}]:[]),{label:'Entry',value:entryInfo(v)},...(v.status==='Exited'?[{label:'Exit',value:exitInfo(v)}]:[]),...('name' in v?[{label:'ID Custody',value:visitorCustodyLabel(v)}]:[])],actions:actions(v,true)}))} empty={emptyVisitorState}>
+    {db.currentUser?.role==='Security Guard'&&<p className="muted">{checkoutReferral}</p>}
+    <ResponsiveRecords label="Visitor records" listOnly={db.currentUser?.role==='Security Guard'} records={pagination.rows.map(v=>({id:v.id,title:visitLabel(v),badges:visitStatus(v),metadata:[...('name' in v?[{label:'Visit ID',value:v.id},{label:'Purpose',value:v.purpose}]:[]),{label:'Entry',value:entryInfo(v)},...(v.status==='Exited'?[{label:'Exit',value:exitInfo(v)}]:[]),...('name' in v?[{label:'ID Custody',value:visitorCustodyLabel(v)}]:[])],actions:actions(v,true)}))} empty={emptyVisitorState}>
       <div className="table-scroll"><table className="record-table-compact record-table-headers visitor-logbook-table"><colgroup>{(monitoring?[24,22,22,19,13]:[17,8,13,16,16,11,10,9]).map((width,index)=><col key={index} style={{width:width+'%'}}/>)}</colgroup><thead><tr>{headers.map(h=><SortHeading key={h} label={h} pair={sortColumns[h]} value={sort} change={value=>setFilter('sort',value)}/>)}</tr></thead><tbody>{rows.length?pagination.rows.map(v=><tr key={v.id} data-record-id={v.id}>
         <td><button className="text-button name-button" onClick={()=>setSelected(v)}>{visitLabel(v)}</button>{'name' in v&&<small className="muted block visitor-reference">{v.id}</small>}</td>
         {'name' in v&&<><td>{v.identification}</td><td>{v.purpose}</td></>}<td>{entryInfo(v)}</td><td>{exitInfo(v)}</td>
@@ -127,16 +137,21 @@ export default function Visitors(){
     <h3>Visit Information</h3><dl className="details-grid">{[['Record ID',selected.id],['Profile ID',selected.profileId||'Not Recorded'],['Date',dateLabel(selected.date)],['Time',selected.time],['Gate',selected.gate],['Vehicle',selected.vehicle],['Purpose',selected.purpose],['Sticker / Pass',selected.pass]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     <h3>ID Custody</h3><dl className="details-grid"><div><dt>ID Deposited</dt><dd>{selected.idDeposited===undefined?'Not Recorded':selected.idDeposited?'Yes':'No'}</dd></div><div><dt>ID Return</dt><dd>{visitorCustodyLabel(selected)}</dd></div></dl>
     <h3>Security Post &amp; Personnel</h3>
-    <div className="callout"><strong>Entry</strong><p>Gate: {selected.gate}</p><p>Entry confirmation: {selected.entryAt?<time dateTime={selected.entryAt}>{transactionTime(selected.entryAt)}</time>:transactionTime()}</p><p>Responsible personnel: {actorName(selected.entryActorId,selected.entryGuardId)}</p><p>Security post: {selected.entryAssignment?.post||visitorGatePosts[selected.gate]||'Security post mapping unavailable'}</p><p>Scheduled shift: {selected.entryAssignment?selected.entryAssignment.start+' to '+selected.entryAssignment.end:'Historical assignment unavailable'}</p><button type="button" className="outline" data-personnel-trigger="entry" onClick={()=>{setRosterKind('entry');setStage('personnel')}}>View Assigned Personnel</button></div>
-    {selected.status==='Exited'&&<div className="callout"><strong>Exit</strong><p>Exit confirmation: {selected.exitAt?<time data-checkout-time dateTime={selected.exitAt}>{transactionTime(selected.exitAt)}</time>:transactionTime()}</p><p>Exit gate: {selected.exitGate||'Not Recorded'}</p><p>Responsible checkout personnel: {actorName(selected.exitActorId,selected.exitGuardId)}</p><button type="button" className="outline" data-personnel-trigger="exit" onClick={()=>{setRosterKind('exit');setStage('personnel')}}>View Assigned Personnel</button></div>}
+    <div className="callout"><strong>Entry</strong><p>Gate: {selected.gate}</p><p>Entry confirmation: {selected.entryAt?<time dateTime={selected.entryAt}>{transactionTime(selected.entryAt)}</time>:transactionTime()}</p><p>Responsible personnel: {selected.entryAttribution?.name??actorName(selected.entryActorId,selected.entryGuardId)}</p><p>Security post: {selected.entryAttribution?.duty?.post||selected.entryAssignment?.post||visitorGatePosts[selected.gate]||'Security post mapping unavailable'}</p>{scheduledDuty(selected.entryAttribution)??<p>Scheduled shift: {selected.entryAssignment?selected.entryAssignment.start+' to '+selected.entryAssignment.end:'Historical assignment unavailable'}</p>}<button type="button" className="outline" data-personnel-trigger="entry" onClick={()=>{setRosterKind('entry');setStage('personnel')}}>View Assigned Personnel</button></div>
+    {selected.status==='Exited'&&<div className="callout"><strong>Exit</strong><p>Exit confirmation: {selected.exitAt?<time data-checkout-time dateTime={selected.exitAt}>{transactionTime(selected.exitAt)}</time>:transactionTime()}</p><p>Exit gate: {selected.exitGate||'Not Recorded'}</p><p>Responsible checkout personnel: {selected.exitAttribution?.name??actorName(selected.exitActorId,selected.exitGuardId)}</p>{selected.exitAttribution?.duty?.post&&<p>Security post: {selected.exitAttribution.duty.post}</p>}{scheduledDuty(selected.exitAttribution)}<button type="button" className="outline" data-personnel-trigger="exit" onClick={()=>{setRosterKind('exit');setStage('personnel')}}>View Assigned Personnel</button></div>}
     <h3>Activity History</h3><div className="callout"><strong>{selected.outcome==='Denied'?'Entry Denied':'Entry Recorded'}</strong><p>{dateLabel(selected.date)} &middot; {selected.time} &middot; {selected.gate}</p><p>Purpose: {selected.purpose} &middot; Outcome: {selected.outcome}</p>{selected.exitAt&&<p>Exit recorded: {transactionTime(selected.exitAt)}</p>}</div>
     <Footer close={dismiss}>{mayCheckOut(selected)&&<button className="primary" onClick={()=>checkout(selected)}>Check Out</button>}</Footer>
   </>}
   {stage==='checkout'&&canTransactCheckout&&<VisitorCheckout visit={selected} close={dismiss} complete={text=>{setMessage(text);setSelected(null)}}/>}
   {stage==='personnel'&&<div className="visitor-dialog-content"><div className="visitor-form-body">
     <h3>{rosterKind==='entry'?'Entry':'Exit'} &mdash; {rosterKind==='entry'?selected.gate:selected.exitGate||'Gate Not Recorded'}</h3>
-    <dl className="details-grid"><div><dt>Security post</dt><dd>{snapshot?.post||'Security post mapping unavailable'}</dd></div><div><dt>Assignment date</dt><dd>{snapshot?dateLabel(snapshot.date):'Historical assignment unavailable'}</dd></div><div><dt>Scheduled shift</dt><dd>{snapshot?snapshot.start+' to '+snapshot.end:'Not Recorded'}</dd></div><div><dt>Responsible transaction guard</dt><dd>{actorName(rosterKind==='entry'?selected.entryActorId:selected.exitActorId,responsibleId)}</dd></div></dl>
-    {snapshot?<><p>Total scheduled guards: {snapshot.personIds.length}</p><ul className="visitor-personnel-list">{snapshot.personIds.map(id=><li key={id}><strong>{guardName(id)}</strong><span>{id===responsibleId?(rosterKind==='entry'?'Recorded visitor entry':'Recorded visitor checkout'):'Scheduled'}</span></li>)}</ul>{responsibleId&&!snapshot.personIds.includes(responsibleId)&&<p>The responsible guard is not listed in the captured assignment.</p>}</>:<p className="callout" role="status">Historical assignment information is unavailable. No roster has been inferred from current schedules.</p>}
+    <dl className="details-grid">
+      <div><dt>Security post</dt><dd>{recordedDuty?.post||snapshot?.post||'Security post mapping unavailable'}</dd></div>
+      <div><dt>Assignment date</dt><dd>{assignmentDate?dateLabel(assignmentDate):'Historical assignment unavailable'}</dd></div>
+      <div><dt>Responsible transaction personnel</dt><dd>{attribution?.name??actorName(rosterKind==='entry'?selected.entryActorId:selected.exitActorId,responsibleId)}</dd></div>
+      {!recordedDuty&&<div><dt>Scheduled shift</dt><dd>{snapshot?snapshot.start+' to '+snapshot.end:'Not Recorded'}</dd></div>}
+    </dl>
+    {recordedDuty?scheduledDuty(attribution):snapshot?<><p>Total scheduled guards: {snapshot.personIds.length}</p><ul className="visitor-personnel-list">{snapshot.personIds.map(id=><li key={id}><strong>{guardName(id)}</strong><span>{id===responsibleId?(rosterKind==='entry'?'Recorded visitor entry':'Recorded visitor checkout'):'Scheduled'}</span></li>)}</ul>{responsibleId&&!snapshot.personIds.includes(responsibleId)&&<p>The responsible guard is not listed in the captured assignment.</p>}</>:<p className="callout" role="status">Historical assignment information is unavailable. No roster has been inferred from current schedules.</p>}
     <p className="muted">Scheduled assignments do not establish physical presence or verified attendance.</p>
   </div><footer><button type="button" className="outline" onClick={()=>setStage('details')}>Back to Access Details</button></footer></div>}
   </>}</Modal>}
@@ -165,7 +180,7 @@ function VisitorCheckout({visit,close,complete}:{visit:Visit;close:()=>void;comp
     {!canCheckOut(visit)&&<p className="error-text" role="alert">This visitor is no longer Inside. Close this dialog and review the record.</p>}
     <div className="form-grid"><Field label="Exit Gate *"><select name="exitGate" required value={gate} onChange={e=>{setGate(e.target.value);setPending('')}} aria-invalid={!!errors.gate} aria-describedby={errors.gate?'checkout-gate-error':undefined}><option value="">Select exit gate</option>{gates.map(g=><option key={g}>{g}</option>)}</select>{errors.gate&&<small className="error-text" id="checkout-gate-error">{errors.gate}</small>}</Field>
 </div>
-    <div className="visitor-account-identity"><strong>Responsible Personnel: {db.currentUser?.name}</strong><Badge value={db.currentUser?.role||'Not signed in'}/><span className="muted">Exit time and this demo account are recorded on confirmation.</span></div>
+    <div className="visitor-account-identity"><strong>Responsible Personnel: {db.currentUser?.name}</strong><Badge value={db.currentUser?.role||'Not signed in'}/><span className="muted">The checkout records the exit time and the signed-in account.</span></div>
     <div className="checks"><label><input type="checkbox" name="departed" required checked={departed} onChange={e=>{setDeparted(e.target.checked);setPending('')}} aria-invalid={!!errors.departed} aria-describedby={errors.departed?'checkout-departed-error':undefined}/>I confirm that the visitor has departed. *</label>{errors.departed&&<small id="checkout-departed-error" className="error-text">{errors.departed}</small>}
     {visit.idDeposited===true&&<label><input type="checkbox" name="idReturned" checked={idReturned} onChange={e=>setIdReturned(e.target.checked)}/>ID Returned &mdash; the deposited ID has been handed back.</label>}</div>
     {visit.idDeposited===true&&!idReturned&&<p className="callout amber">Checkout can proceed. ID custody will remain unresolved until an ID return is recorded.</p>}

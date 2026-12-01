@@ -51,7 +51,7 @@ export default function MyIncidents(){
 
   return <>
     <DashboardContext {...entry}/>
-    <Heading title="My Incidents" subtitle="Record an initial incident and review your submissions."
+    <Heading title="My Reports" subtitle="Record an initial incident and review your submissions."
       action={canReport&&<button className="primary" onClick={openForm}>Report Incident</button>}/>
     {saved&&<p className="callout green" role="status">Incident recorded.</p>}
     <Panel title="My Incident Reports">
@@ -75,9 +75,10 @@ export default function MyIncidents(){
         dismiss()
       }}>
         <p className="muted">Reported by {currentUser?.name}</p>
-        <IncidentFields occurrence={occurrence}/>
-        <PhotoAttachment label="Evidence photo" photo={attachment.photo} loading={attachment.loading} error={attachment.error} isCurrentSession={isCurrentSession}
-          onSelect={attachment.selectPhoto} onRemove={()=>attachment.resetPhoto()}/>
+        <IncidentFields occurrence={occurrence} optionalEvidence={
+          <PhotoAttachment label="Evidence photo" photo={attachment.photo} loading={attachment.loading} error={attachment.error} isCurrentSession={isCurrentSession}
+            onSelect={attachment.selectPhoto} onRemove={()=>attachment.resetPhoto()}/>
+        }/>
         {error&&<p className="error-text" role="alert">{error}</p>}
         <Footer close={dismiss}><button className="primary" type="submit" disabled={attachment.loading}>Save Incident</button></Footer>
       </form>
@@ -88,6 +89,9 @@ export default function MyIncidents(){
         <div><dt>Submitted</dt><dd>{submissionTime(selected.submittedAt)}</dd></div>
         <div><dt>Current operational status</dt><dd><Badge value={selected.status}/></dd></div>
         <div><dt>Reported by</dt><dd>{selected.reporterName}</dd></div>
+        {selected.duty&&<><div><dt>Scheduled duty at submission</dt><dd>{selected.duty.description}</dd></div>
+          <div><dt>Schedule reference</dt><dd>{selected.duty.scheduleId}</dd></div>
+          {selected.duty.reassignmentId&&<div><dt>Temporary reassignment</dt><dd>{selected.duty.reassignmentId}</dd></div>}</>}
       </dl>
       <h3>Original submission</h3>
       <dl className="details-grid">

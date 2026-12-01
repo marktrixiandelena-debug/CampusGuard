@@ -130,6 +130,11 @@ export default function Incidents(){
     onDismissRequest={readonly?undefined:requestDismiss}
   >{dismiss=><>
     {readonly&&selected&&<dl className="details-grid"><div><dt>Incident ID</dt><dd>{selected.id}</dd></div><div><dt>Report Status</dt><dd><Badge value={selected.reportStatus}/></dd></div></dl>}
+    {readonly&&selected?.initialSubmission?.attribution?.duty&&<dl className="details-grid">
+      <div><dt>Scheduled duty at submission</dt><dd>{selected.initialSubmission.attribution.duty.description}</dd></div>
+      <div><dt>Schedule reference</dt><dd>{selected.initialSubmission.attribution.duty.scheduleId}</dd></div>
+      {selected.initialSubmission.attribution.duty.reassignmentId&&<div><dt>Temporary reassignment</dt><dd>{selected.initialSubmission.attribution.duty.reassignmentId}</dd></div>}
+    </dl>}
     <form ref={attachForm} onFocus={event=>{lastFormFocus.current=event.target}} onSubmit={save}>
       <fieldset disabled={readonly} style={{border:0,padding:0,margin:0}}>
         <IncidentFields facts={selected} occurrence={newOccurrence}

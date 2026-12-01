@@ -89,7 +89,7 @@ export default function Analytics(){
     {module:'Gate & Access',label:'Visitor Entries',value:number.format(visits.length),note:'Admitted visits; excludes denied entries',color:colors.visitors},
     {module:'Security Incidents',label:'Incidents Recorded',value:number.format(incidents.length),note:'One count per incident record',color:colors.incidents},
     {module:'Lost & Found',label:'Lost & Found Reports',value:number.format(items.length),note:'Lost and found reports dated in this period',color:colors.items},
-    {module:'Security Personnel',label:'Scheduled Assignments',value:number.format(assignments.length),note:'Planned duties; not verified attendance',color:colors.assignments},
+    {module:'Security Personnel',label:'Scheduled Assignments',value:number.format(assignments.length),note:'Legacy assignment records · Attendance unverified',color:colors.assignments},
   ].filter(row=>visible(row.module))
   const reset=()=>{setPeriod('Calendar Month');setSource('All Modules');setFrom('2026-09-01');setTo('2026-09-30')}
   const changePeriod=(value:string)=>{if(value==='Custom'&&range){setFrom(range.from);setTo(range.to)}setPeriod(value)}
@@ -133,7 +133,7 @@ export default function Analytics(){
         </Panel>}
         {visible('Security Personnel')&&<Panel title="Scheduled Assignments by Location" className="analytics-card">
           <div className="analytics-card-metric"><strong style={{color:colors.assignments}}>{number.format(assignments.length)}</strong><span>scheduled assignments</span></div>
-          <p className="panel-subtitle">Where are the most duties scheduled? Counts are assignments, not guards.</p>
+          <p className="panel-subtitle">Legacy assignment records by location.</p>
           {assignments.length?<RankingChart data={locations} title="Scheduled assignments by location" color={colors.assignments} unit="Assignments"/>:<NoRecords name="scheduled assignments"/>}
           <p className="analytics-takeaway">{leading(locations,'assignments')} Scheduled activity does not establish attendance or required-post coverage.</p>
         </Panel>}

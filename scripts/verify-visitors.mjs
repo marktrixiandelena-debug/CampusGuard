@@ -3,7 +3,7 @@ import { mockAccounts } from './fixtures/sample-records.ts'
 import assert from 'node:assert/strict'
 import { resolveSession,securityGates } from '../src/features/auth/auth-data.ts'
 import { visits,people,assignments } from './fixtures/sample-records.ts'
-import { visitorCustodyLabel,campusDateTime,matchingVisitors,monitoredVisits,visibleVisitorProfiles,visitorName,visitorPeriodMatches,visitorReducer,visitorSummary,snapshotVisitorAssignment } from '../src/features/visitors/visitor-data.ts'
+import { visitorCustodyLabel,campusDateTime,exactReturningProfiles,matchingVisitors,monitoredVisits,visitorName,visitorPeriodMatches,visitorReducer,visitorSummary,snapshotVisitorAssignment } from '../src/features/visitors/visitor-data.ts'
 
 assert.equal(matchingVisitors(visitorProfiles,'m').length,0)
 assert.equal(matchingVisitors(visitorProfiles,'  MARIA  SANTOS ').length,3)
@@ -28,7 +28,7 @@ for(const [fields,label] of [
 ])assert.equal(visitorCustodyLabel({...visits[0],...fields}),label)
 
 const initial={profiles:visitorProfiles,visits,result:null}
-const actor=resolveSession(mockAccounts,'ACCOUNT-MAIN',people)
+const actor={...resolveSession(mockAccounts,'ACCOUNT-MAIN',people),gates:[securityGates[0]]}
 const context={people,assignments,actor}
 const exitContext={...context,actor:{...actor,accountId:'TEST-SECOND',personId:'SEC-002',gates:[...securityGates]}}
 const input={firstName:'Test',middleName:'Marie',lastName:'Visitor',idType:'National ID',purpose:'Admissions',idDeposited:'Yes',gate:'Gate 1 (Main)',identityVerified:true,guardId:'SEC-001'}
@@ -77,7 +77,7 @@ assert.equal(legacy.visits[0].idDeposited,undefined)
 assert.equal(legacy.visits[0].idReturned,undefined,'Unknown legacy custody must stay unknown')
 assert.equal(legacy.visits[0].entryGuardId,undefined)
 assert.ok(!visitorReducer(initial,{...exit,input:{...exit.input,visitId:visits.at(-1).id}}).result.ok)
-const repeat=visitorReducer(state,{...action,requestId:'second-entry',visitId:'new-visit-2',at:'2026-11-17T03:00:00Z',input:{...input,profileId:'new-profile',idDeposited:'No'}})
+const repeat=visitorReducer(state,{...action,context:{...context,returningProfileId:'new-profile'},requestId:'second-entry',visitId:'new-visit-2',at:'2026-11-17T03:00:00Z',input:{...input,profileId:'new-profile',idDeposited:'No'}})
 assert.ok(repeat.result.ok)
 assert.equal(repeat.profiles.length,state.profiles.length,'A repeat visit reuses the selected profile')
 assert.equal(repeat.visits[0].idDeposited,false)
@@ -109,11 +109,9 @@ const officer={...actor,role:'Detachment Officer',gates:[]}
 const historical=[{...state.visits[0],profileId:'new-profile'},
   {...visits[0],profileId:'VP-001',gate:securityGates[1],status:'Exited',exitGate:securityGates[0]}]
 const scoped={...state,visits:historical}
-assert.deepEqual(visibleVisitorProfiles(actor,scoped.profiles,historical).map(row=>row.id),['new-profile'])
-assert.deepEqual(visibleVisitorProfiles(exitContext.actor,scoped.profiles,historical).map(row=>row.id),['new-profile','VP-001'])
-assert.deepEqual(visibleVisitorProfiles({...actor,gates:[]},scoped.profiles,historical),[])
-assert.deepEqual(visibleVisitorProfiles(officer,scoped.profiles,historical),[])
-assert.deepEqual(visibleVisitorProfiles(headActor,scoped.profiles,historical),scoped.profiles)
+assert.deepEqual(exactReturningProfiles(scoped.profiles,'  NESTOR   BALBOA ').map(row=>row.id),['VP-001'])
+assert.deepEqual(exactReturningProfiles(scoped.profiles,'Nestor'),[])
+assert.deepEqual(exactReturningProfiles(scoped.profiles,'MARIA SANTOS').map(row=>row.id),['VP-004','VP-005'])
 assert.deepEqual(monitoredVisits(actor,historical),[])
 const projection=monitoredVisits(officer,historical)
 assert.deepEqual(projection.map(visit=>visit.gate),securityGates)
@@ -129,7 +127,7 @@ for(const result of [hidden,unmatched,duplicateName]){
   assert.equal(result.profiles,scoped.profiles)
   assert.deepEqual(result.result.errors,hidden.result.errors,'A denied lookup does not confirm the existence of a profile')
 }
-assert.ok(visitorReducer(scoped,{...action,context:exitContext,requestId:'scope-two-gates',visitId:'new-visit-3',input:{...otherGateInput,profileId:'VP-001'}}).result.ok)
+assert.ok(visitorReducer(scoped,{...action,context:{...context,returningProfileId:'VP-001'},requestId:'cross-gate-lookup',visitId:'new-visit-3',input:{...otherGateInput,profileId:'VP-001'}}).result.ok)
 const outsideCheckout=visitId=>visitorReducer(scoped,{...exit,context,requestId:'scope-checkout',input:{...exit.input,visitId,gate:securityGates[0]}})
 assert.deepEqual(outsideCheckout(historical[1].id).result,outsideCheckout('missing').result)
-console.log('PASS: redacted monitoring, entry-gate identity scope, hidden-profile denials, and unchanged cross-gate visit history.')
+console.log('PASS: redacted monitoring, exact campus-wide identity matching, protected profile selection, and gate-scoped checkout.')

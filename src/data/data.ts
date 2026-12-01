@@ -1,8 +1,12 @@
 ﻿export const TODAY = '2026-10-19'
 export type VisitorAssignment = { post:string; date:string; start:string; end:string; personIds:string[] }
-export type Visit = { id: string; name: string; identification: string; date: string; time: string; gate: string; purpose: string; vehicle: string; pass: string; status: string; outcome: string; profileId?:string; entryAt?:string; entryGuardId?:string; entryActorId?:string; entryAssignment?:VisitorAssignment; exitAt?:string; exitGate?:string; exitGuardId?:string; exitActorId?:string; exitAssignment?:VisitorAssignment; idDeposited?:boolean; idReturned?:boolean }
+export type OperationalAttribution = Readonly<{
+  accountId:string; personId:string; name:string; at:string
+  duty?:Readonly<{scheduleId:string;number:number;description:string;post?:string;date:string;endDate:string;start:string;end:string;reassignmentId?:string}>
+}>
+export type Visit = { id: string; name: string; identification: string; date: string; time: string; gate: string; purpose: string; vehicle: string; pass: string; status: string; outcome: string; profileId?:string; entryAt?:string; entryGuardId?:string; entryActorId?:string; entryAssignment?:VisitorAssignment; entryAttribution?:OperationalAttribution; exitAt?:string; exitGate?:string; exitGuardId?:string; exitActorId?:string; exitAssignment?:VisitorAssignment; exitAttribution?:OperationalAttribution; idDeposited?:boolean; idReturned?:boolean }
 export type InitialIncidentFacts = { type: string; date: string; time: string; location: string; people: string; description: string; observations: string; actions: string; evidence: string; photo?: string }
-export type IncidentSubmission = { authorPersonId: string; reporterName: string; submittedAt: string; facts: Readonly<InitialIncidentFacts> }
+export type IncidentSubmission = { authorPersonId: string; reporterName: string; submittedAt: string; facts: Readonly<InitialIncidentFacts>; attribution?:OperationalAttribution }
 export type Incident = InitialIncidentFacts & { id: string; personnel: string; reporter: string; status: string; reportStatus: string; initialSubmission?: IncidentSubmission }
 export type ItemAction = { actorId: string; actorName: string; at: string }
 export type ItemStatus = "Unresolved" | "Recovered" | "In Custody" | "Returned"

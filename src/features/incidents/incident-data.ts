@@ -21,5 +21,6 @@ export function validIncidentFacts(fields:InitialIncidentFacts){
 export function ownIncidentReports(actor:SessionUser|null,incidents:readonly Incident[]){
   if(!actor||!hasPermission(actor,'incidents.own.read'))return []
   return incidents.flatMap(({id,status,initialSubmission})=>initialSubmission?.authorPersonId===actor.personId?
-    [{id,status,reporterName:initialSubmission.reporterName,submittedAt:initialSubmission.submittedAt,facts:{...initialSubmission.facts}}]:[])
+    [{id,status,reporterName:initialSubmission.reporterName,submittedAt:initialSubmission.submittedAt,
+      facts:{...initialSubmission.facts},duty:initialSubmission.attribution?.duty}]:[])
 }

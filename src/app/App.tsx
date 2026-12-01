@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, Outlet, useNavigate, useLocation } from 'react-router'
 import { Menu, LogOut, PanelLeftClose, PanelLeftOpen, ShieldCheck, X } from 'lucide-react'
 import '../styles/App.css'
@@ -20,7 +20,8 @@ import { canAccessPath, hasPermission } from '../features/auth/auth-data'
 import { appNavigation } from './navigation'
 import Login from '../features/auth/Login'
 import GuardAccounts from '../features/auth/GuardAccounts'
-import GuardDashboard from '../features/dashboard/GuardDashboard'
+import GuardDashboard, { GuardShell, GuardDuty, GuardActivity, GuardAccount } from '../features/dashboard/GuardDashboard'
+import OfficerDashboard from '../features/dashboard/OfficerDashboard'
 import '../styles/interactions.css'
 import '../styles/modal-density.css'
 import '../styles/modal-typography.css'
@@ -35,15 +36,21 @@ function ProtectedShell({historyOwners}:{historyOwners:Map<string,string>}){
     if(sessionKey&&accessible&&!stale&&location.key!=='default')historyOwners.set(location.key,sessionKey)
   },[accessible,historyOwners,location.key,sessionKey,stale])
   if(!sessionKey)return <Navigate to="/login" replace/>
-  if(!canAccessPath(currentUser,location.pathname))return <Navigate to="/dashboard" replace state={{accessDenied:true}}/>
+  if(!accessible)return <Navigate to="/dashboard" replace state={
+    currentUser?.role==='Security Guard'&&location.pathname.replace(/\/+$/,'')==='/visitors'?{gateDutyRequired:true}:{accessDenied:true}
+  }/>
   if(stale)return <Navigate to={{pathname:location.pathname,search:'',hash:''}} replace state={null}/>
-  return <Shell key={sessionKey}/>
+  return currentUser?.role==='Security Guard'?<GuardShell key={sessionKey}/>:<Shell key={sessionKey}/>
+}
+function VisitorWorkspace(){
+  const {gateDutyId}=useDemo()
+  return <Visitors key={gateDutyId}/>
 }
 function RoleDashboard(){
   const {currentUser}=useDemo()
   if(hasPermission(currentUser,'dashboard.overview'))return <Dashboard/>
   if(hasPermission(currentUser,'dashboard.ownDuties'))return <GuardDashboard/>
-  return <p className="callout" role="status">Your account is active. Use the navigation to view personnel, prepare weekly duty drafts, monitor gate activity, or manage Lost &amp; Found records.</p>
+  return currentUser?.role==='Detachment Officer'?<OfficerDashboard/>:null
 }
 function Shell(){
   const navigate=useNavigate(), location=useLocation()
@@ -91,6 +98,6 @@ function Shell(){
 }
 export default function App(){
   const [historyOwners]=useState(()=>new Map<string,string>())
-  return <DemoProvider><BrowserRouter><Suspense fallback={<p className="empty">Loading CampusGuard…</p>}><Routes><Route path="/login" element={<Login/>}/><Route element={<ProtectedShell historyOwners={historyOwners}/>}><Route path="/dashboard" element={<RoleDashboard/>}/><Route path="/visitors" element={<Visitors/>}/><Route path="/lost-found" element={<LostFound/>}/><Route path="/personnel/*" element={<Personnel/>}/><Route path="/incidents" element={<Incidents/>}/><Route path="/my-incidents" element={<MyIncidents/>}/><Route path="/analytics" element={<Analytics/>}/><Route path="/reports" element={<Reports/>}/><Route path="/help" element={<Help/>}/><Route path="/accounts" element={<GuardAccounts/>}/><Route path="*" element={<Navigate to="/dashboard" replace/>}/></Route></Routes></Suspense></BrowserRouter></DemoProvider>
+  return <DemoProvider><BrowserRouter><Suspense fallback={<p className="empty">Loading CampusGuard…</p>}><Routes><Route path="/login" element={<Login/>}/><Route element={<ProtectedShell historyOwners={historyOwners}/>}><Route path="/dashboard" element={<RoleDashboard/>}/><Route path="/visitors" element={<VisitorWorkspace/>}/><Route path="/lost-found" element={<LostFound/>}/><Route path="/personnel/*" element={<Personnel/>}/><Route path="/incidents" element={<Incidents/>}/><Route path="/my-incidents" element={<MyIncidents/>}/><Route path="/my-duty" element={<GuardDuty/>}/><Route path="/my-activity" element={<GuardActivity/>}/><Route path="/my-account" element={<GuardAccount/>}/><Route path="/analytics" element={<Analytics/>}/><Route path="/reports" element={<Reports/>}/><Route path="/help" element={<Help/>}/><Route path="/accounts" element={<GuardAccounts/>}/><Route path="*" element={<Navigate to="/dashboard" replace/>}/></Route></Routes></Suspense></BrowserRouter></DemoProvider>
 }
 
