@@ -367,7 +367,7 @@ export default function LostFound(){
       <Footer close={dismiss}><button type="button" className="primary" onClick={()=>{setDiscardRecord(false);if(editing)finishEdit();else close()}}>Discard changes</button></Footer></>}
     </Modal>}
   </section>
-  return <><DashboardContext {...entry}/><Heading title="Lost & Found" action={!documentsTab&&
+  return <><DashboardContext {...entry}/><Heading title="Lost & Found" subtitle="Track lost and found items, matches, and custody records." action={!documentsTab&&
     <button type="button" className="primary" onClick={()=>{rememberOrigin();openQuick()}}>+ Record Item</button>}/>
   <nav className="tabs panel lf-workspace-tabs" aria-label="Lost and Found workspace">
     <Link className={!documentsTab?'primary':undefined} aria-current={!documentsTab?'page':undefined} to={{search:recordsParams.toString()}}>Item Records</Link>

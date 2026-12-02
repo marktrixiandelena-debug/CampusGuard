@@ -67,9 +67,45 @@
   .login-form-heading{margin-bottom:17px}
   .login-access{margin-top:16px}
 }
+.account-count{font-size:13px;color:var(--text-secondary);font-weight:500}
+.account-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 20px;border-top:1px solid var(--border)}
+.account-toolbar-search{flex:1 1 240px;min-width:0}
+.account-toolbar select{min-height:44px;min-width:136px}
+.account-table-wrap{overflow:visible}
+.account-directory-table{width:100%;border-collapse:collapse}
+.account-directory-table th{text-align:left;font-size:12px;font-weight:600;color:var(--text-secondary);padding:10px 20px;border-top:1px solid var(--border);border-bottom:1px solid var(--border);background:var(--surface)}
+.account-directory-table td{padding:14px 20px;border-bottom:1px solid #eef2f6;font-size:14px;color:var(--text);vertical-align:middle}
+.account-directory-table tbody tr:last-child td{border-bottom:0}
+.account-person-cell{display:flex;align-items:center;gap:12px;min-width:0}
+.account-avatar{width:38px;height:38px;border-radius:50%;background:var(--surface-muted);border:1px solid var(--border);color:var(--navy);font-size:12px;font-weight:600;display:grid;place-items:center;flex-shrink:0;overflow:hidden}
+.account-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.account-person-copy{min-width:0;display:grid;gap:2px}
+.account-person-copy strong{font-size:14px;font-weight:600;color:var(--navy);line-height:1.35;overflow-wrap:anywhere}
+.account-person-copy span{font-size:12px;color:var(--text-secondary);line-height:1.35}
+.account-perm-yes{color:#15803d;font-weight:600}
+.account-perm-no{color:var(--text-secondary)}
+.account-actions-cell{display:inline-flex;align-items:center;gap:8px;position:relative}
+.account-edit-btn{min-height:36px;padding:6px 14px;font-size:13px}
+.account-more-wrap{position:relative}
+.account-more-btn{display:grid;place-items:center;min-width:36px;min-height:36px;padding:0 8px}
+.account-action-menu{position:fixed;min-width:190px;padding:6px;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-dialog,0 10px 28px #0f172a1f);z-index:60;display:grid;gap:2px}
+.account-action-menu-above{transform:translateY(-100%)}
+.account-action-menu button{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:0;border-radius:6px;background:transparent;color:var(--navy);font-size:13px;font-weight:500;text-align:left;cursor:pointer;min-height:36px}
+.account-action-menu button:hover,.account-action-menu button:focus-visible{background:var(--surface-muted);outline:none}
+.account-action-menu button:focus-visible{box-shadow:inset 0 0 0 2px var(--focus,var(--navy))}
+.account-action-menu .account-menu-danger{color:#b91c1c}
+.account-profile-card{display:flex;align-items:center;gap:12px;padding:12px 14px;margin-bottom:16px;background:#f8fafc;border:1px solid #dce3ec;border-radius:8px}
+.account-form-group{border:0;border-top:1px solid #dce3ec;padding:16px 0 0;margin:16px 0 0}
+.account-form-group legend{font-size:14px;font-weight:600;color:var(--navy);padding:0 0 10px}
+.account-checkbox-row{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--navy);font-weight:500;cursor:pointer;min-height:32px}
+.account-checkbox-row input{width:18px;height:18px;accent-color:var(--navy)}
+.account-field-hint{margin:6px 0 0;font-size:12px;color:var(--text-secondary);line-height:1.45}
+.account-radio-group{display:flex;flex-wrap:wrap;gap:20px;align-items:center}
+.account-radio-option{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--navy);cursor:pointer;min-height:36px}
+.account-radio-option input{width:18px;height:18px;accent-color:var(--navy)}
 .account-list,.guard-duty-list{list-style:none;padding:0;margin:0}.account-list>li,.guard-duty-list>li{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 22px;border-top:1px solid #e8edf3}.account-list h3,.guard-duty-list h3{font-size:15px;line-height:1.5;font-weight:600;overflow-wrap:anywhere}.account-list p,.guard-duty-list p{font-size:13px;line-height:1.6;color:var(--text-secondary);margin-top:5px;overflow-wrap:anywhere}.account-row-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}.account-row-actions select{min-height:44px}.account-selected{font-size:14px;margin-bottom:16px;overflow-wrap:anywhere}.account-gates{border:0;padding:0;margin:16px 0}.account-gates legend{font-size:13px;font-weight:600}.account-gates label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:13px}.account-gates input{width:18px;height:18px}.guard-accounts>.muted{line-height:1.6}.guard-accounts .empty button{margin-top:12px}.guard-register{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:44px}.guard-duty-note{font-size:12px;line-height:1.6;color:var(--text-secondary);padding:16px 22px}.route-notice{padding:12px 16px;border:1px solid #cbd8e7;background:#eef3f9;border-radius:8px;font-size:13px;line-height:1.5;margin-bottom:16px}
 .visitor-account-identity{border:1px solid var(--border);background:var(--surface-subtle);border-radius:7px;padding:10px 12px;display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-size:13px;margin-bottom:12px}.visitor-account-identity .muted{flex-basis:100%}
-@media(max-width:767px){.account-list>li{align-items:flex-start;flex-direction:column;padding:16px}.account-row-actions{width:100%;justify-content:space-between}.guard-duty-list>li{padding:16px;flex-wrap:wrap}.guard-accounts .page-heading>.primary{min-height:44px}.app-header{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:64px;height:auto;padding:10px 12px}
+@media(max-width:767px){.account-toolbar{padding:12px 16px}.account-toolbar select{flex:1 1 130px;min-width:0}.account-list>li{align-items:flex-start;flex-direction:column;padding:16px}.account-row-actions{width:100%;justify-content:space-between}.guard-duty-list>li{padding:16px;flex-wrap:wrap}.guard-accounts .page-heading>.primary{min-height:44px}.app-header{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:64px;height:auto;padding:10px 12px}
 .app-header .menu-button{display:grid;place-items:center;width:44px;height:44px;margin:0;padding:0}
 .app-header .brand{gap:0;min-width:0}
 .app-header .brand i,.app-header .brand small{display:none}

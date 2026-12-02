@@ -99,3 +99,21 @@ dialog .personnel-assignment-line{display:flex;align-items:flex-start;gap:9px;ma
 .personnel-register-new .field{margin-bottom:12px}
 .personnel-register-new .personnel-dialog-section{margin-top:14px}
 .personnel-register-new .personnel-register-actions{position:sticky;bottom:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;padding:12px 0 0;background:var(--surface);border-top:1px solid var(--border)}
+
+.personnel-module .page-heading{align-items:center;min-height:60px}
+.personnel-header-action{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:10px 18px;text-decoration:none;white-space:nowrap}
+.weekly-action-link{display:inline-flex;align-items:center;font-weight:600;color:var(--navy);text-decoration:none}
+.weekly-action-link span{margin-left:4px}
+.personnel-activity-panel .panel-title{padding:14px 16px 0;gap:8px;flex-wrap:wrap}
+.personnel-activity-panel .activity-history-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px}
+.personnel-activity-panel .activity-history-filters .search-box{flex:1 1 220px;max-width:none;min-width:0}
+.personnel-activity-panel .activity-history-filters .search-box input{padding:10px 0}
+.personnel-activity-panel .activity-history-filters select{padding:9px 12px;min-height:44px}
+.personnel-activity-panel .directory-reset{padding:10px 4px;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:639px){
+  .personnel-activity-panel .panel-title{padding:14px 14px 0}
+  .personnel-activity-panel .activity-history-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 14px;gap:10px;align-items:stretch}
+  .personnel-activity-panel .activity-history-filters .search-box{grid-column:1 / -1;width:100%}
+  .personnel-activity-panel .activity-history-filters select{width:100%;min-width:0}
+  .personnel-activity-panel .directory-reset{grid-column:1 / -1;justify-self:start;min-height:44px}
+}

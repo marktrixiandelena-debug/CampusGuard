@@ -32,28 +32,28 @@ export default function PersonnelActivityHistory(){
   const pagination=useRecordPage(filtered,page,size,(_,value)=>setPage(value))
   const hasFilters=!!(query||category||person||date)
   function clear(){setSearch('');setCategory('');setPerson('');setDate('');setPage('1')}
-  const empty=<RecordEmpty total={history.length} active={hasFilters} noun="activity records" clear={clear}/>
+  const empty=!hasFilters&&history.length===0
+    ?<div className="empty record-empty"><strong>No activity recorded yet.</strong></div>
+    :<RecordEmpty total={history.length} active={hasFilters} noun="activity records" clear={clear}/>
   const view=(row:ActivityRow)=><button type="button" className="text-button activity-history-view" aria-label={`View details for ${row.event}, ${row.reference||row.detail}`} onClick={()=>setSelectedId(row.id)}>View details</button>
 
   return <>
-    <Panel title="Personnel Activity History">
-      <div className="activity-history-filters">
+    <Panel title="Personnel Activity History" className="personnel-activity-panel">
+      <div className="filter-row directory-filters activity-history-filters">
         <SearchBox value={search} change={value=>{setSearch(value);setPage('1')}} placeholder="Search personnel or activity…"/>
-        <div className="activity-history-filter-options">
-          <select aria-label="Activity category" value={category} onChange={event=>{setCategory(event.target.value);setPage('1')}}>
-            <option value="">All Activities</option>
-            <option>Visitor transactions</option><option>Incident activity</option><option>Lost &amp; Found</option><option>Duty scheduling</option><option>Personnel changes</option>
-          </select>
-          <select aria-label="Activity personnel" value={person} onChange={event=>{setPerson(event.target.value);setPage('1')}}>
-            <option value="">All Personnel</option>
-            {peopleOptions.map(([id,name])=><option key={id} value={id}>{name}</option>)}
-          </select>
-          <select aria-label="Activity date" value={date} onChange={event=>{setDate(event.target.value);setPage('1')}}>
-            <option value="">All Dates</option>
-            {dates.map(value=><option key={value} value={value}>{dateLabel(value)}</option>)}
-          </select>
-          {hasFilters&&<button type="button" className="text-button activity-history-view" onClick={clear}>Reset filters</button>}
-        </div>
+        <select aria-label="Activity category" value={category} onChange={event=>{setCategory(event.target.value);setPage('1')}}>
+          <option value="">All Activities</option>
+          <option>Visitor transactions</option><option>Incident activity</option><option>Lost &amp; Found</option><option>Duty scheduling</option><option>Personnel changes</option>
+        </select>
+        <select aria-label="Activity personnel" value={person} onChange={event=>{setPerson(event.target.value);setPage('1')}}>
+          <option value="">All Personnel</option>
+          {peopleOptions.map(([id,name])=><option key={id} value={id}>{name}</option>)}
+        </select>
+        <select aria-label="Activity date" value={date} onChange={event=>{setDate(event.target.value);setPage('1')}}>
+          <option value="">All Dates</option>
+          {dates.map(value=><option key={value} value={value}>{dateLabel(value)}</option>)}
+        </select>
+        {hasFilters&&<button type="button" className="text-button directory-reset" onClick={clear}>Reset filters</button>}
       </div>
       <ResponsiveRecords label="Personnel activity history" empty={empty} records={pagination.rows.map(row=>({
         id:row.id,title:row.event,badges:row.reference,
@@ -67,8 +67,7 @@ export default function PersonnelActivityHistory(){
           </tr>):<tr><td colSpan={3}>{empty}</td></tr>}</tbody>
         </table></div>
       </ResponsiveRecords>
-      <RecordPagination {...pagination} total={filtered.length} change={(key,value)=>{if(key==='pageSize'){setSize(value);setPage('1')}else setPage(value)}}/>
-      <p className="activity-history-note">Times are shown in Asia/Manila. Changes last until the page is refreshed.</p>
+      {pagination.pages>1&&<RecordPagination {...pagination} total={filtered.length} change={(key,value)=>{if(key==='pageSize'){setSize(value);setPage('1')}else setPage(value)}}/>}
     </Panel>
     {selected&&<Modal title="Activity Details" close={()=>setSelectedId('')}>{dismiss=><>
       <h3>{selected.event}</h3>

@@ -147,7 +147,7 @@ export default function Incidents(){
     ? <time dateTime={new Date(submission.at).toISOString()}>{dateLabel(submission.date)} · {submission.seconds} (Manila)</time>
     : 'Unknown'
   return <><DashboardContext {...entry}/>
-  <Heading title="Incidents" action={canRecord&&<button className="primary" onClick={openRecord}>Report Incident</button>}/>
+  <Heading title="Incidents" subtitle="Review reported campus incidents and formal report records." action={canRecord&&<button className="primary" onClick={openRecord}>Report Incident</button>}/>
   <Panel title="Incident Records" className="record-filters record-results-panel incident-records"
     action={filtered&&<FilterResults count={rows.length} total={incidents.length} unit="records" active clear={clearFilters}/>}>
     <div className="record-toolbar">

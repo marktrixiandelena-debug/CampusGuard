@@ -32,14 +32,9 @@ export function WeeklyDutyRecords(){
   const relevant=new Set(filtered?getEffectiveDuties(day,day,{at}).map(row=>row.scheduleId):[])
   const records=weeklyDrafts.filter(row=>!filtered||relevant.has(row.id)).sort((a,b)=>b.start.localeCompare(a.start)||b.updatedAt.localeCompare(a.updatedAt))
   return <section className="weekly-duty">
-    <Heading title="Duty Schedule" subtitle="Prepare weekly duty assignments." action={
-      <div className="weekly-page-actions">
-        <Link className="primary" to={newWeeklySchedulePath}><Plus size={16} aria-hidden="true"/>Create Schedule</Link>
-      </div>
-    }/>
     {state?.savedDraft&&<p role="status" className="callout green">Weekly schedule draft saved.</p>}
     {state?.missingDraft&&<p role="status" className="callout amber">This schedule is unavailable. Schedules reset when you refresh.</p>}
-    {filtered&&<p>Finalized rosters for {formatReportDate(day)}{time?' ? '+time+' Manila':''} <button type="button" className="text-button" onClick={()=>setParams({}, {replace:true})}>Clear date filter</button></p>}
+    {filtered&&<p>Finalized rosters for {formatReportDate(day)}{time?' · '+time+' Manila':''} <button type="button" className="text-button" onClick={()=>setParams({}, {replace:true})}>Clear date filter</button></p>}
     <Panel title="Weekly Schedule Records" className="weekly-records" action={<div className="weekly-lifecycle-actions">
       <small className="muted">{records.length} {records.length===1?'record':'records'}</small>
     </div>}>
@@ -52,8 +47,8 @@ export function WeeklyDutyRecords(){
             <td>{draft.duties.filter(duty=>duty.personnel).length} / {draft.duties.length}<span className="weekly-record-mobile"> assigned</span></td>
             <td><Badge value={weeklyStatus(draft)}/></td>
             <td><span className="weekly-record-mobile">Updated </span>{formatReportDate(campusDateTime(new Date(draft.updatedAt)).date)}</td>
-            <td><Link className="text-button" to={weeklyDraftPath+draft.id} aria-label={`${weeklyEditable(draft)?'Edit':'Preview'} schedule for ${period}`}>
-              {weeklyEditable(draft)?'Edit Schedule':'Preview Schedule'}
+            <td><Link className="text-button directory-view weekly-action-link" to={weeklyDraftPath+draft.id} aria-label={`${weeklyEditable(draft)?'Edit':'Preview'} schedule for ${period}`}>
+              {weeklyEditable(draft)?'Edit Schedule':'Preview Schedule'}<span aria-hidden="true">&rarr;</span>
             </Link></td>
           </tr>
         }):<tr><td colSpan={5} className="empty">

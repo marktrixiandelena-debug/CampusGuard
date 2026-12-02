@@ -38,9 +38,8 @@ export function initialStoreState(records:SeedRecords){
 }
 
 type StoreState=ReturnType<typeof initialStoreState>
-export type PersonnelProfile=Pick<Person,'uncId'|'name'|'position'|'contact'|'designation'|'organizationalResponsibility'>
-export const personnelPositions=['Security Guard','Senior Security Personnel']
-export const profileFields={uncId:'UNC ID Number',name:'Full name',contact:'Contact number',position:'Position',designation:'Designation',organizationalResponsibility:'Organizational responsibility'} as const
+export type PersonnelProfile=Pick<Person,'uncId'|'name'|'contact'|'designation'|'organizationalResponsibility'>
+export const profileFields={uncId:'UNC ID Number',name:'Full name',contact:'Contact number',designation:'Designation',organizationalResponsibility:'Organizational responsibility'} as const
 export const editableProfileKeys=Object.keys(profileFields) as (keyof PersonnelProfile)[]
 
 type PersonnelChange=
@@ -87,13 +86,17 @@ function addActivity(state:StoreState,actor:SessionUser,event:string,detail:stri
   return {...state,activities:[activity,...state.activities],rosterStates}
 }
 
-function validProfile(people:Person[],profile:PersonnelProfile,id?:string):PersonnelProfile|undefined{
-  const {uncId,name,position,contact,designation,organizationalResponsibility}=profile
-  if(!uncId.trim()||!name.trim()||!personnelPositions.includes(position)||
-    (designation!==undefined&&!personnelDesignations.includes(designation))||
-    (organizationalResponsibility!==undefined&&!personnelResponsibilities.includes(organizationalResponsibility))||
-    people.some(row=>row.id!==id&&row.uncId===uncId.trim()))return
-  return {uncId:uncId.trim(),name:name.trim(),position,contact:contact.trim(),designation,organizationalResponsibility}
+function validProfile(people:Person[],profile:PersonnelProfile,current?:Person):PersonnelProfile|undefined{
+  const {uncId,name,contact,designation,organizationalResponsibility}=profile
+  const validDesignation=designation===undefined||
+    (personnelDesignations as readonly string[]).includes(designation)||
+    (!!current&&designation===current.designation)
+  const validResponsibility=organizationalResponsibility===undefined||
+    (personnelResponsibilities as readonly string[]).includes(organizationalResponsibility)||
+    (!!current&&organizationalResponsibility===current.organizationalResponsibility)
+  if(!uncId.trim()||!name.trim()||!validDesignation||!validResponsibility||
+    people.some(row=>row.id!==current?.id&&row.uncId===uncId.trim()))return
+  return {uncId:uncId.trim(),name:name.trim(),contact:contact.trim(),designation,organizationalResponsibility}
 }
 
 export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState)=>void){
@@ -144,7 +147,7 @@ export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState
     const current=state.people.find(person=>person.id===change.id)
     if(!current)return
     if(change.kind==='edit'){
-      const profile=validProfile(state.people,change.profile,current.id)
+      const profile=validProfile(state.people,change.profile,current)
       if(!profile||(change.photoUpdate&&!validPhoto(change.photoUpdate.photo)))return
       const changed=editableProfileKeys.filter(key=>profile[key]!==current[key])
       const photoChanged=!!change.photoUpdate&&change.photoUpdate.photo!==current.photo

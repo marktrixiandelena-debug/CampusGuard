@@ -10,8 +10,8 @@ const head=bootstrapHead(demoMode
   :{name:import.meta.env.VITE_CAMPUSGUARD_HEAD_NAME,uncId:import.meta.env.VITE_CAMPUSGUARD_HEAD_UNC_ID,password:import.meta.env.VITE_CAMPUSGUARD_HEAD_PASSWORD})
 
 const demoStaff=[
-  {role:'Detachment Officer',personId:'PERSON-DEMO-OFFICER',name:'Ramon Villareal',uncId:'00-00991',position:'Senior Security Personnel',credential:'FictionalDemoOfficer!'},
-  {role:'Security Guard',personId:'PERSON-DEMO-GUARD',name:'Paolo Mendoza',uncId:'00-00992',position:'Security Guard',credential:'098765'},
+  {role:'Detachment Officer',personId:'PERSON-DEMO-OFFICER',name:'Ramon Villareal',uncId:'00-00991',credential:'FictionalDemoOfficer!'},
+  {role:'Security Guard',personId:'PERSON-DEMO-GUARD',name:'Paolo Mendoza',uncId:'00-00992',credential:'098765'},
 ] as const
 const demoGuard=demoStaff[1]
 
@@ -22,7 +22,7 @@ export const initialRecords={
   visits:[] as Visit[],
   incidents:[] as Incident[],
   items:[] as Item[],
-  people:[...head.people,...(demoMode?demoStaff.map(({personId,name,uncId,position})=>({id:personId,name,uncId,position,status:'Active',contact:''})):[])],
+  people:[...head.people,...(demoMode?demoStaff.map(({personId,name,uncId})=>({id:personId,name,uncId,status:'Active',contact:''})):[])],
   assignments:[] as Assignment[],
   accounts:[...head.accounts,...(demoMode?demoStaff.map(({role,personId,credential})=>({id:demoAccountIds[role],role,personId,credential,enabled:true,gates:[],prepareFormalReport:false})):[])],
   activities:[] as Activity[],

@@ -1,20 +1,18 @@
 import { canUseGate, hasPermission, mayViewVisit } from '../auth/auth-data'
 import { ResponsiveRecords } from '../../shared/ui/ResponsiveRecords'
-import { SortHeading, RecordPagination, RecordEmpty } from '../../shared/ui/RecordTableTools'
+import { SortHeading, RecordPagination } from '../../shared/ui/RecordTableTools'
 import { useRecordPage, compareLogbookRecords } from '../../shared/hooks/useRecordPage'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
-import { useSummaryHref } from '../../shared/hooks/useSummaryHref'
 import { useEffect, useRef, useState } from 'react'
 import VisitorRegistration from './VisitorRegistration'
 import { useCampusDate } from '../../shared/hooks/useCampusDate'
-import { canCheckOut, campusDateTime, recordedInstant, visitorGates, visitorPeriodMatches, visitorSummary, visitorEntryTimestamp, visitorCustodyLabel } from './visitor-data'
+import { canCheckOut, campusDateTime, recordedInstant, visitorGates, visitorPeriodMatches, visitorEntryTimestamp, visitorCustodyLabel } from './visitor-data'
 import type { MonitoredVisit } from './visitor-data'
 import { useDemo } from '../../app/store'
 import type { OperationalAttribution, Visit } from '../../data/data'
 import { dateLabel } from '../../data/data'
-import { Badge, Field, Footer, Heading, Modal, Panel, SearchBox, Select, Stats } from '../../shared/ui/ui'
-import { FilterControl, FilterResults, FilterChips, MoreFiltersButton, QuickFilters } from '../../shared/ui/RecordFilters'
-import type { ActiveFilter } from '../../shared/ui/RecordFilters'
+import { Badge, Field, Footer, Heading, Modal, Panel, SearchBox, Select } from '../../shared/ui/ui'
+import { FilterControl, QuickFilters } from '../../shared/ui/RecordFilters'
 import { DashboardContext } from '../dashboard/DashboardContext'
 import { useDashboardEntry, useLogbookFilters } from '../../shared/hooks/useLogbookFilters'
 import { visitorFilterDefaults, visitorPresets } from '../dashboard/dashboard-data'
@@ -25,7 +23,6 @@ const visitLabel=(visit:MonitoredVisit|Visit)=>'name' in visit?visit.name:visit.
 export default function Visitors(){
   const [params,setParams]=useSearchParams()
   const clearFilters=()=>{const next=new URLSearchParams(params);for(const key of ["search","gate","period","status","outcome","vehicle","view","page"])next.delete(key);setParams(next,{replace:true})}
-  const summaryHref=useSummaryHref()
   const db=useDemo()
   const monitoring=hasPermission(db.currentUser,'visitors.monitor')
   const visits: (MonitoredVisit|Visit)[]=monitoring?db.monitoredVisits:db.visits.filter(visit=>mayViewVisit(db.currentUser,visit))
@@ -35,7 +32,6 @@ export default function Visitors(){
   const gateOptions=['All',...gates.map(gate=>gate.startsWith('Gate 1')?'Gate 1':'Gate 2')]
   const visibleSortOptions=monitoring?sortOptions.filter(option=>!option.startsWith('Visitor')):sortOptions
   const campusToday=useCampusDate()
-  const counts=visitorSummary(visits,campusToday)
   const [stage,setStage]=useState<'register'|'details'|'checkout'|'custodyException'|'personnel'|null>(null)
   const [message,setMessage]=useState('')
   const [rosterKind,setRosterKind]=useState<'entry'|'exit'>('entry')
@@ -58,7 +54,7 @@ export default function Visitors(){
   const {filters,setFilter}=useLogbookFilters<typeof tableDefaults>(tableDefaults,monitoring?{}:visitorPresets,{gate:gateOptions,period:['Today','Week','Month','All'],status:['All','Inside','Exited'],outcome:['All','Entered','Denied'],vehicle:monitoring?['Any vehicle']:['Any vehicle','With vehicle','Without vehicle'],sort:visibleSortOptions,pageSize:['10','25','50']},{resetPageOnChange:['search','gate','period','status','outcome','vehicle','sort','pageSize']})
   const {search,gate,period,status,outcome,vehicle}=filters
   const sort=monitoring?filters.sort:'Newest First'
-  const setSearch=(value:string)=>setFilter('search',value),setGate=(value:string)=>setFilter('gate',value),setPeriod=(value:string)=>setFilter('period',value),setStatus=(value:string)=>setFilter('status',value),setOutcome=(value:string)=>setFilter('outcome',value),setVehicle=(value:string)=>setFilter('vehicle',value)
+  const setSearch=(value:string)=>setFilter('search',value),setGate=(value:string)=>setFilter('gate',value),setPeriod=(value:string)=>setFilter('period',value),setStatus=(value:string)=>setFilter('status',value)
   const [selectedId,setSelectedId]=useState('')
   const selectedRecord=visits.find(v=>v.id===selectedId)
   const selected=selectedRecord&&'name' in selectedRecord?selectedRecord:undefined
@@ -73,17 +69,9 @@ export default function Visitors(){
     }
     return `${location} ${v.date} ${v.time} ${v.status} ${v.outcome}`.toLowerCase().includes(search.trim().toLowerCase())
   }).sort((a,b)=>compareLogbookRecords(a,b,sort,r=>sort.startsWith('Visitor')?visitLabel(r):sort.startsWith('Gate')?r.gate:visitorEntryTimestamp(r)))
-  const [moreFilters,setMoreFilters]=useState(false)
   const pagination=useRecordPage(rows,filters.page,filters.pageSize,setFilter)
-  const activeFilters:ActiveFilter[]=[
-    ...(search.trim()?[{key:'search',label:`Search: ${search.trim()}`,remove:()=>setSearch('')}]:[]),
-    ...(gate!=='All'?[{key:'gate',label:`Gate: ${gate}`,remove:()=>setGate('All')}]:[]),
-    ...(period!=='Today'?[{key:'period',label:`Time period: ${period}`,remove:()=>setPeriod('Today')}]:[]),
-    ...(status!=='All'?[{key:'status',label:`Status: ${status}`,remove:()=>setStatus('All')}]:[]),
-    ...(outcome!=='All'?[{key:'outcome',label:`Outcome: ${outcome}`,remove:()=>setOutcome('All')}]:[]),
-    ...(vehicle!=='Any vehicle'?[{key:'vehicle',label:vehicle,remove:()=>setVehicle('Any vehicle')}]:[]),
-  ]
-  const emptyVisitorState=!monitoring?<div className="empty">No visitor records found.{activeFilters.length>0&&<button className="text-button" onClick={clearFilters}>Clear filters</button>}</div>:!activeFilters.length&&period==='Today'&&visits.length?<div className="empty record-empty"><strong>No visitor records for today.</strong><p>New check-ins appear here. Choose all dates to review earlier records.</p><button className="outline" onClick={()=>setPeriod('All')}>Show all dates</button></div>:<RecordEmpty total={visits.length} active={activeFilters.length>0} noun="visitor records" clear={clearFilters}/>
+  const hasFilters=!!(search.trim()||gate!=='All'||period!=='Today'||status!=='All'||outcome!=='All'||vehicle!=='Any vehicle')
+  const emptyVisitorState=<div className="empty">No visitor records found.{hasFilters&&<button className="text-button" onClick={clearFilters}>Clear filters</button>}</div>
   const checkout=(visit:MonitoredVisit)=>{setMessage('');setSelectedId(visit.id);setStage('checkout')}
   const guardName=db.visitorPersonnelName
   const actorName=(accountId?:string,personId?:string)=>accountId?db.visitorActorName(accountId):guardName(personId)
@@ -118,24 +106,15 @@ export default function Visitors(){
   const responsibleId=selected&&(rosterKind==='entry'?selected.entryGuardId:selected.exitGuardId)
   const actions=(visit:MonitoredVisit|Visit,mobile=false)=><><button className={mobile?'outline':'text-button'} onClick={()=>setSelected(visit)} aria-label={`View details for ${visitLabel(visit)}`}>{mobile?'View details':'View'}</button>{mayCheckOut(visit)&&<button className={mobile?'outline':'text-button'} onClick={()=>checkout(visit)} aria-label={`Check out ${visitLabel(visit)}`}>Check Out</button>}</>
   const headers=monitoring?['Visit reference','Entry','Exit','Status','Actions']:['Visitor','Purpose','Gate','Entry','Exit','Status','ID Custody','Actions']
-  return <><DashboardContext {...entry}/><Heading title="Gate & Visitor Management" subtitle={monitoring?'Monitor entry and exit records across both gates.':'Manage campus entry and exit records.'} action={<div className="page-heading-actions visitor-heading-actions">{canRegister&&<button className="primary" onClick={()=>{setMessage('');setStage('register')}}>+ Register Visitor</button>}{monitoring&&<span className="page-heading-caption">Read-only &middot; Both gates</span>}</div>}/>{message&&<p className="callout amber visitor-custody-notice" role="status">{message}</p>}{monitoring&&<Stats title="Visitor overview" metadata={<>{dateLabel(campusToday)} &middot; Asia/Manila</>} context="Inside includes recorded visits from all dates." rows={[
-{label:'Currently Inside',value:counts.inside,note:'Recorded entry/exit status; exits may be missing',href:summaryHref('/visitors',{period:'All',status:'Inside',outcome:'Entered'})},
-{label:'Entries Today',value:counts.entries,note:'Admitted visits on the campus date',href:summaryHref('/visitors',{period:'Today',outcome:'Entered'})},
-{label:'Denied Today',value:counts.denied,note:'Entry denied on the campus date',emphasis:'attention',href:summaryHref('/visitors',{period:'Today',outcome:'Denied'})}]}/>}<Panel title="Access History" className={`record-filters record-results-panel${monitoring?'':' visitor-head-history'}`} action={monitoring?<FilterResults count={rows.length} total={visits.length} unit="records" active={activeFilters.length>0} clear={clearFilters}/>:<small className="muted" role="status">{rows.length} {rows.length===1?'record':'records'}</small>}>
+  return <><DashboardContext {...entry}/><Heading title="Gate & Visitor Management" subtitle={monitoring?'Monitor entry and exit records across both gates.':'Manage campus entry and exit records.'} action={<div className="page-heading-actions visitor-heading-actions">{canRegister&&<button className="primary" onClick={()=>{setMessage('');setStage('register')}}>+ Register Visitor</button>}{monitoring&&<span className="page-heading-caption">Read-only &middot; Both gates</span>}</div>}/>{message&&<p className="callout amber visitor-custody-notice" role="status">{message}</p>}<Panel title="Access History" className="record-filters record-results-panel visitor-head-history" action={<small className="muted" role="status">{rows.length} {rows.length===1?'record':'records'}</small>}>
     <div className="record-toolbar">
       <QuickFilters label="Visitor status" options={['All','Inside','Exited']} value={status} change={setStatus}/>
       <div className="record-toolbar-search"><SearchBox value={search} change={setSearch} placeholder={monitoring?'Search visit reference or gate...':'Search visitors...'}/></div>
       <FilterControl label="Time period"><Select label="Time period" options={['Today','Week','Month','All']} value={period} change={setPeriod}/></FilterControl>
-      {monitoring?<><FilterControl label="Sort"><Select label="Sort visitors" value={sort} change={value=>setFilter('sort',value)} options={visibleSortOptions}/></FilterControl>
-      <MoreFiltersButton expanded={moreFilters} toggle={()=>setMoreFilters(v=>!v)} active={Number(gate!=='All')+Number(outcome!=='All')+Number(vehicle!=='Any vehicle')} controls="visitor-extra-filters"/></>:
-        <select className="visitor-gate-filter" aria-label="Gate" value={gate} onChange={event=>setGate(event.target.value)}>{gateOptions.map(option=><option key={option} value={option}>{option==='All'?'All Gates':option}</option>)}</select>}
+      <select className="visitor-gate-filter" aria-label="Gate" value={gate} onChange={event=>setGate(event.target.value)}>{gateOptions.map(option=><option key={option} value={option}>{option==='All'?'All Gates':option}</option>)}</select>
     </div>
-    {monitoring&&<div className="filter-row record-filter-row record-extra-filters" id="visitor-extra-filters" hidden={!moreFilters}>
-      <FilterControl label="Gate"><Select label="Gate" options={gateOptions} value={gate} change={setGate}/></FilterControl>
-      <FilterControl label="Outcome"><Select label="Access outcome" options={['All','Entered','Denied']} value={outcome} change={setOutcome}/></FilterControl>
-    </div>}
-    {monitoring?<FilterChips filters={activeFilters}/>:((outcome!=='All'||vehicle!=='Any vehicle')&&
-      <button type="button" className="record-filter-clear visitor-clear-summary" onClick={clearFilters}>Clear filters</button>)}
+    {(outcome!=='All'||vehicle!=='Any vehicle')&&
+      <button type="button" className="record-filter-clear visitor-clear-summary" onClick={clearFilters}>Clear filters</button>}
     <ResponsiveRecords label="Visitor records" records={pagination.rows.map(v=>({id:v.id,title:visitLabel(v),badges:visitStatus(v),metadata:[...('name' in v?[{label:'Purpose',value:v.purpose},{label:'Gate',value:v.gate}]:[]),{label:'Entry',value:monitoring?entryInfo(v):entryTime(v)},...(v.status==='Exited'?[{label:'Exit',value:monitoring?exitInfo(v):exitTime(v)}]:[]),...('name' in v?[{label:'ID Custody',value:visitorCustodyLabel(v)==='Held'?'Held':'\u2014'}]:[])],actions:actions(v,true)}))} empty={emptyVisitorState}>
       <div className="table-scroll"><table className="record-table-compact record-table-headers visitor-logbook-table"><colgroup>{(monitoring?[24,22,22,19,13]:[16,14,10,14,14,8,8,16]).map((width,index)=><col key={index} style={{width:width+'%'}}/>)}</colgroup><thead><tr>{headers.map(h=><SortHeading key={h} label={h} pair={monitoring?sortColumns[h]:undefined} value={sort} change={value=>setFilter('sort',value)}/>)}</tr></thead><tbody>{rows.length?pagination.rows.map(v=><tr key={v.id} data-record-id={v.id}>
         <td>{monitoring?<button className="text-button name-button" onClick={()=>setSelected(v)}>{visitLabel(v)}</button>:visitLabel(v)}</td>
@@ -143,7 +122,7 @@ export default function Visitors(){
         <td><div className="visitor-status">{visitStatus(v)}</div></td>{'name' in v&&<td>{visitorCustodyLabel(v)==='Held'?'Held':'\u2014'}</td>}
         <td><div className="visitor-record-actions">{actions(v)}</div></td>
       </tr>):<tr><td colSpan={headers.length}>{emptyVisitorState}</td></tr>}</tbody></table></div>
-    </ResponsiveRecords>{(monitoring||pagination.pages>1)&&<RecordPagination {...pagination} total={rows.length} change={setFilter}/>}</Panel>{canRegister&&stage==='register'&&<VisitorRegistration initialGate={gates.length===1?gates[0]:''} close={()=>setStage(null)} complete={()=>setStage(null)}/>}{selected&&stage&&stage!=='register'&&<Modal title={stage==='checkout'?'Check Out Visitor':stage==='custodyException'?'Check Out With ID Pending':stage==='personnel'?'Assigned Personnel':'Access Details'} className={stage==='details'?'visitor-details':stage==='personnel'?'visitor-transaction':'visitor-transaction visitor-head-checkout'} close={()=>setSelected(null)}>{dismiss=><>
+    </ResponsiveRecords>{pagination.pages>1&&<RecordPagination {...pagination} total={rows.length} change={setFilter}/>}</Panel>{canRegister&&stage==='register'&&<VisitorRegistration initialGate={gates.length===1?gates[0]:''} close={()=>setStage(null)} complete={()=>setStage(null)}/>}{selected&&stage&&stage!=='register'&&<Modal title={stage==='checkout'?'Check Out Visitor':stage==='custodyException'?'Check Out With ID Pending':stage==='personnel'?'Assigned Personnel':'Access Details'} className={stage==='details'?'visitor-details':stage==='personnel'?'visitor-transaction':'visitor-transaction visitor-head-checkout'} close={()=>setSelected(null)}>{dismiss=><>
   {stage==='details'&&<>
     <div className="detail-heading"><h3>{selected.name}</h3>{visitStatus(selected)}</div>
     <dl className="details-grid">

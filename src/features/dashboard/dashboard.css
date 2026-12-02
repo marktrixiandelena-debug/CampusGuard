@@ -69,11 +69,12 @@
 
 .dashboard-summaries>.dashboard-kpi{animation:surface-enter var(--motion-reveal) ease-out}
 
-.officer-dashboard .dashboard-work-grid{align-items:start;margin-top:20px}
+.officer-dashboard .dashboard-work-grid{align-items:start}
+.officer-left-stack{display:grid;gap:16px;min-width:0}
 .officer-dashboard .dashboard-work-grid .content-panel{margin-bottom:0}
-.officer-dashboard .dashboard-work-grid .content-panel+.content-panel{margin-top:16px}
-.officer-dashboard .dashboard-quick-actions li a{min-height:56px}
 .officer-panel-body{padding:0 22px 16px}
+.officer-coverage-line{margin:0 0 10px;font-size:13px;color:var(--text-secondary)}
+.officer-coverage-line strong{color:var(--navy)}
 .officer-gate-summary{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
 .officer-gate-summary :is(th,td){padding:6px 8px;border-bottom:1px solid var(--border);text-align:right}
 .officer-gate-summary th:first-child{text-align:left}

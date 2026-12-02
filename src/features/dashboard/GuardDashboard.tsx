@@ -180,7 +180,7 @@ export function GuardAccount(){
   const profile=people.find(person=>person.id===currentUser?.personId)
   useEffect(()=>{if(result&&!result.ok)form.current?.querySelector<HTMLInputElement>('[aria-invalid=true]')?.focus()},[result])
   return <>
-    {profile&&<div className="guard-profile"><UserRound size={24} aria-hidden="true"/><strong>{profile.name}</strong><span>{profile.uncId}{profile.position?` · ${profile.position}`:''}</span></div>}
+    {profile&&<div className="guard-profile"><UserRound size={24} aria-hidden="true"/><strong>{profile.name}</strong><span>{profile.uncId}</span></div>}
     <div className="guard-menu">
       <Link to="/my-duty" state={{guardFrom:true}}><CalendarDays size={17}/>My Duty<ChevronRight size={16}/></Link>
       <Link to="/my-activity" state={{guardFrom:true}}><Activity size={17}/>Activity<ChevronRight size={16}/></Link>

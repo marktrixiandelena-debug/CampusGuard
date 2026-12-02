@@ -8,7 +8,7 @@ import { CalendarClock, CircleCheck } from 'lucide-react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
 import type { FormEvent, ReactNode } from 'react'
 import { useDemo } from '../../app/store'
-import { editableProfileKeys as editableKeys, personnelPositions as positions } from '../../app/store-commands'
+import { editableProfileKeys as editableKeys } from '../../app/store-commands'
 import { dateLabel, personnelDesignations, personnelResponsibilities } from '../../data/data'
 import type { Person } from '../../data/data'
 import { Badge, Field, Footer, Heading, Modal, Panel, SearchBox, Select, Tabs } from '../../shared/ui/ui'
@@ -28,8 +28,8 @@ import { formatDutyTour } from './weekly-duty-template'
 type Stage='register'|'profile'|null
 const profileTabs=['Profile','Duty Schedule','Activity'] as const
 const directoryDefaults={search:'',status:'All Status',designation:'All Designations',sort:'Name A-Z',page:'1',pageSize:'10'}
-const directorySorts=['Name A-Z','Name Z-A','Position A-Z','Position Z-A','UNC ID Number A-Z','UNC ID Number Z-A']
-const directoryColumns:Record<string,[string,string]>={Personnel:['Name A-Z','Name Z-A'],'Position / Designation':['Position A-Z','Position Z-A']}
+const directorySorts=['Name A-Z','Name Z-A','UNC ID Number A-Z','UNC ID Number Z-A']
+const directoryColumns:Record<string,[string,string]>={Personnel:['Name A-Z','Name Z-A']}
 const designationLabel=(person:Person)=>person.designation||'\u2014'
 const responsibilityLabel=(person:Person)=>person.organizationalResponsibility||'\u2014'
 const directoryAvatar=(person:Person)=><span className="directory-avatar directory-entry-avatar" aria-hidden="true">
@@ -38,13 +38,16 @@ const directoryAvatar=(person:Person)=><span className="directory-avatar directo
 </span>
 const normalizedName=(name:string)=>name.normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase()
 
-function readProfile(data:FormData){
+function readProfile(data:FormData,existing?:Person){
   const name=String(data.get('name')??'').trim(),contact=String(data.get('contact')??'').trim()
-  const position=positions.find(value=>value===data.get('position'))
-  const designation=personnelDesignations.find(value=>value===data.get('designation'))
-  const organizationalResponsibility=personnelResponsibilities.find(value=>value===data.get('organizationalResponsibility'))
-  if(!name||!position||(data.get('designation')&&!designation)||(data.get('organizationalResponsibility')&&!organizationalResponsibility))return null
-  return {uncId:String(data.get('uncId')??'').trim(),name,contact,position,designation,organizationalResponsibility}
+  const rawDesignation=String(data.get('designation')??'')
+  const rawResponsibility=String(data.get('organizationalResponsibility')??'')
+  const designation=personnelDesignations.find(value=>value===rawDesignation)
+    ??(rawDesignation&&existing?.designation===rawDesignation?existing.designation:undefined)
+  const organizationalResponsibility=personnelResponsibilities.find(value=>value===rawResponsibility)
+    ??(rawResponsibility&&existing?.organizationalResponsibility===rawResponsibility?existing.organizationalResponsibility:undefined)
+  if(!name||(rawDesignation&&!designation)||(rawResponsibility&&!organizationalResponsibility))return null
+  return {uncId:String(data.get('uncId')??'').trim(),name,contact,designation,organizationalResponsibility}
 }
 
 function PersonnelFields({profile,people,photo,uncIdError,clearUncIdError}:{profile?:Person;people:Person[];photo?:ReactNode;uncIdError?:string;clearUncIdError:()=>void}){
@@ -64,10 +67,17 @@ function PersonnelFields({profile,people,photo,uncIdError,clearUncIdError}:{prof
     </section>
     <section className="personnel-dialog-section"><h3>Employment Information</h3>
       <div className="form-grid">
-        <Field label="Position *"><select name="position" required defaultValue={profile?.position??positions[0]}>{positions.map(position=><option key={position}>{position}</option>)}</select></Field>
-        <Field label="Personnel Designation (optional)"><select name="designation" aria-describedby="personnel-designation-help" defaultValue={profile?.designation??''}><option value="">Not specified</option>{personnelDesignations.map(value=><option key={value}>{value}</option>)}</select><small id="personnel-designation-help" className="muted">Institutional designation code, such as SSP or SP.</small></Field>
+        <Field label="Personnel Designation (optional)"><select name="designation" defaultValue={profile?.designation??''}>
+          <option value="">Not specified</option>
+          {personnelDesignations.map(value=><option key={value}>{value}</option>)}
+          {profile?.designation&&!(personnelDesignations as readonly string[]).includes(profile.designation)&&<option value={profile.designation}>{profile.designation} (legacy)</option>}
+        </select></Field>
+        <Field label="Organizational Responsibility (optional)"><select name="organizationalResponsibility" defaultValue={profile?.organizationalResponsibility??''}>
+          <option value="">None</option>
+          {personnelResponsibilities.map(value=><option key={value}>{value}</option>)}
+          {profile?.organizationalResponsibility&&!(personnelResponsibilities as readonly string[]).includes(profile.organizationalResponsibility)&&<option value={profile.organizationalResponsibility}>{profile.organizationalResponsibility} (legacy)</option>}
+        </select></Field>
       </div>
-      <Field label="Organizational Responsibility (optional)"><select name="organizationalResponsibility" aria-describedby="personnel-responsibility-help" defaultValue={profile?.organizationalResponsibility??''}><option value="">None</option>{personnelResponsibilities.map(value=><option key={value}>{value}</option>)}</select><small id="personnel-responsibility-help" className="muted">Leadership or organizational duty, such as Detachment Commander.</small></Field>
       {profile?<div className="field"><span>Personnel Status *</span><p>{profile.status}</p><small className="muted">Change status from the personnel profile.</small></div>:<fieldset className="personnel-status-choice"><legend>Personnel Status *</legend><div>
         <label><input type="radio" name="status" value="Active" defaultChecked required/> Active</label>
         <label><input type="radio" name="status" value="Inactive" required/> Inactive</label>
@@ -79,6 +89,7 @@ export default function Personnel(){
   const db=useDemo(),navigate=useNavigate(),path=useLocation().pathname
   const [params]=useSearchParams()
   const canEditPersonnel=hasPermission(db.currentUser,'personnel.write')
+  const canWriteSchedule=hasPermission(db.currentUser,'schedule.draft.write')
   const canReadPrivate=hasPermission(db.currentUser,'personnel.private.read')
   const canReadDeployment=hasPermission(db.currentUser,'deployment.read')
   const canReadActivity=hasPermission(db.currentUser,'personnel.activity.read')
@@ -148,7 +159,7 @@ export default function Personnel(){
   const weeklyWorkspace=route===newWeeklySchedulePath
   const draftRoute=route.startsWith(weeklyDraftPath)
   const weeklyDraft=draftRoute?db.weeklyDrafts.find(row=>weeklyDraftPath+row.id===route):undefined
-  const rows=db.people.filter(p=>(status==='All Status'||p.status===status)&&(designation==='All Designations'||(p.designation||'Not specified')===designation)&&`${p.uncId} ${p.name} ${p.position} ${designationLabel(p)} ${responsibilityLabel(p)}`.toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>compareLogbookRecords(a,b,directoryFilters.sort,r=>directoryFilters.sort.startsWith('Position')?r.position:directoryFilters.sort.startsWith('UNC ID Number')?r.uncId:r.name))
+  const rows=db.people.filter(p=>(status==='All Status'||p.status===status)&&(designation==='All Designations'||(p.designation||'Not specified')===designation)&&`${p.uncId} ${p.name} ${designationLabel(p)} ${responsibilityLabel(p)}`.toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>compareLogbookRecords(a,b,directoryFilters.sort,r=>directoryFilters.sort.startsWith('UNC ID Number')?r.uncId:r.name))
   const directoryPage=useRecordPage(rows,directoryFilters.page,directoryFilters.pageSize,directoryFilter,mode==='personnel')
   const close=()=>{
     setStage(null);setError('');clearUncIdError();resetPhoto();setFailedPhoto('');setPhotoMode(null);setProfileTab('Profile');setProfileEditing(false);setConfirmation(null)
@@ -252,7 +263,7 @@ export default function Personnel(){
   function saveProfile(event:FormEvent<HTMLFormElement>){
     event.preventDefault()
     if(!person||confirmation||mutationPending.current||photoLoading||!canEditPersonnel)return
-    const profile=readProfile(new FormData(event.currentTarget))
+    const profile=readProfile(new FormData(event.currentTarget),person)
     if(!profile){setError('Enter a full name and select valid employment information.');return}
     if(!validateUncId(profile.uncId,event.currentTarget,person.id))return
     const changed=editableKeys.filter(key=>profile[key]!==person[key])
@@ -286,44 +297,45 @@ export default function Personnel(){
     return <Navigate replace to={{pathname:weeklySchedulePath,search:next.toString()}}/>
   }
   if(draftRoute&&!weeklyDraft)return <Navigate to={weeklySchedulePath} replace state={{missingDraft:true}}/>
-  if(weeklyRecords||weeklyWorkspace||weeklyDraft)return <>
-    <DashboardContext/>
-    <Tabs rows={personnelTabs.filter(tab=>canAccessPath(db.currentUser,tab.to))} className="personnel-tabs"/>
-    {weeklyDraft&&!weeklyEditable(weeklyDraft)?<WeeklyScheduleReview key={weeklyDraft.id+':'+weeklyDraft.revision} draft={weeklyDraft}/>:
-      weeklyWorkspace||weeklyDraft?<WeeklyDutyWorkspace key={weeklyDraft?weeklyDraft.id+':'+weeklyDraft.revision:'new'} people={db.people} draft={weeklyDraft}/>:<WeeklyDutyRecords/>}
-  </>
-  if(route!=='/personnel'&&route!=='/personnel/activity-history')return <Navigate to="/dashboard" replace/>
+  const isWeeklyTab=weeklyRecords||weeklyWorkspace||!!weeklyDraft
+  if(!isWeeklyTab&&route!=='/personnel'&&route!=='/personnel/activity-history')return <Navigate to="/dashboard" replace/>
   const activeCount=db.people.filter(person=>person.status==='Active').length
   const inactiveCount=db.people.filter(person=>person.status==='Inactive').length
   const empty=<RecordEmpty total={db.people.length} active={directoryFiltered} noun="personnel" clear={clearDirectory}/>
   const viewProfile=(p:Person,mobile=false)=><button type="button" className={mobile?'outline':'text-button directory-view'}
     aria-label={`View profile for ${p.name}`} onClick={()=>openProfile(p)}>View Profile{!mobile&&<span aria-hidden="true">&rarr;</span>}</button>
-  return <><DashboardContext/><Heading title="Security Personnel" subtitle={canEditPersonnel?'Manage personnel records and duty schedules.':'View personnel records and duty schedules.'}
-    action={canEditPersonnel&&mode==='personnel'&&<button className="primary" onClick={()=>{mutationPending.current=false;setNotice('');setStage('register')}}>+ Add Personnel</button>}/>
+  const headerAction=mode==='personnel'&&canEditPersonnel
+    ?<button type="button" className="primary personnel-header-action" onClick={()=>{mutationPending.current=false;setNotice('');setStage('register')}}>+ Add Personnel</button>
+    :weeklyRecords&&canWriteSchedule
+      ?<Link className="primary personnel-header-action" to={newWeeklySchedulePath}>+ Create Schedule</Link>
+      :undefined
+  return <div className="personnel-module"><DashboardContext/><Heading title="Security Personnel" subtitle={canEditPersonnel?'Manage personnel records and duty schedules.':'View personnel records and duty schedules.'} action={headerAction}/>
   {notice&&stage!=='profile'&&<p className="callout green" role="status">{notice}</p>}
   <Tabs rows={personnelTabs.filter(tab=>canAccessPath(db.currentUser,tab.to))} className="personnel-tabs"/>
+  {isWeeklyTab&&(weeklyDraft&&!weeklyEditable(weeklyDraft)?<WeeklyScheduleReview key={weeklyDraft.id+':'+weeklyDraft.revision} draft={weeklyDraft}/>:
+    weeklyWorkspace||weeklyDraft?<WeeklyDutyWorkspace key={weeklyDraft?weeklyDraft.id+':'+weeklyDraft.revision:'new'} people={db.people} draft={weeklyDraft}/>:<WeeklyDutyRecords/>)}
   {mode==='personnel'&&<Panel title="Personnel Directory" className="personnel-directory"
     action={<small className="muted" aria-live="polite">{activeCount} active &middot; {inactiveCount} inactive</small>}>
     <div className="filter-row directory-filters">
-      <SearchBox value={search} change={setSearch} placeholder="Search UNC ID, name or position..."/>
+      <SearchBox value={search} change={setSearch} placeholder="Search UNC ID, name, designation or responsibility..."/>
       <Select label="Personnel status" value={status} change={setStatus} options={['All Status','Active','Inactive']}/>
       <Select label="Personnel designation" value={designation} change={value=>directoryFilter('designation',value)} options={['All Designations',...personnelDesignations,'Not specified']}/>
       {directoryFiltered&&<button className="text-button directory-reset" onClick={clearDirectory}>Clear filters</button>}
     </div>
     <ResponsiveRecords label="Personnel directory" records={directoryPage.rows.map(p=>({
       id:p.id,title:p.name,badges:<>{directoryAvatar(p)}<Badge value={p.status}/></>,metadata:[
-        {label:'UNC ID Number',value:p.uncId},{label:'Position / Designation',value:<>{p.position}<small className="muted block">{designationLabel(p)}</small></>},
+        {label:'UNC ID Number',value:p.uncId},{label:'Designation',value:designationLabel(p)},
         {label:'Responsibility',value:responsibilityLabel(p)},
       ],actions:viewProfile(p,true),
     }))} empty={empty}>
       <div className="table-scroll" tabIndex={0} role="region" aria-label="Personnel directory table">
         <table className="directory-table">
-          <colgroup>{[29,23,21,11,16].map(width=><col key={width} style={{width:width+'%'}}/>)}</colgroup>
-          <thead><tr>{['Personnel','Position / Designation','Responsibility','Status','Actions'].map(h=><SortHeading key={h} label={h}
+          <colgroup>{[32,16,25,11,16].map(width=><col key={width} style={{width:width+'%'}}/>)}</colgroup>
+          <thead><tr>{['Personnel','Designation','Responsibility','Status','Actions'].map(h=><SortHeading key={h} label={h}
             pair={directoryColumns[h]} value={directoryFilters.sort} change={value=>directoryFilter('sort',value)}/>)}</tr></thead>
           <tbody>{rows.length?directoryPage.rows.map(p=><tr key={p.id} data-record-id={p.id}>
             <td><div className="directory-person">{directoryAvatar(p)}<div><strong className="directory-name">{p.name}</strong><small className="directory-id">{p.uncId}</small></div></div></td>
-            <td>{p.position}<small className="muted block">{designationLabel(p)}</small></td>
+            <td>{designationLabel(p)}</td>
             <td>{responsibilityLabel(p)}</td><td><Badge value={p.status}/></td><td>{viewProfile(p)}</td>
           </tr>):<tr><td colSpan={5}>{empty}</td></tr>}</tbody>
         </table>
@@ -362,7 +374,7 @@ export default function Personnel(){
   </>:<div className="personnel-profile">
     <div className="personnel-profile-identity">
       <span className="directory-avatar" aria-hidden="true">{hasPortrait?<img src={person.photo} alt="" onError={()=>setFailedPhoto(person.photo||'')}/>:person.name.trim().split(/\s+/).map(part=>part[0]).filter((_,index,parts)=>index===0||index===parts.length-1).join('')}</span>
-      <div><h3 ref={profileHeading} tabIndex={-1}>{person.name}</h3><p className="muted">{person.uncId} &middot; {person.position}</p></div>
+      <div><h3 ref={profileHeading} tabIndex={-1}>{person.name}</h3><p className="muted">{person.uncId}{person.designation&&<> &middot; {person.designation}</>}</p></div>
       <Badge value={person.status}/>
     </div>
     <div className="personnel-profile-tabs" role="tablist" aria-label="Personnel profile sections" onKeyDown={event=>{
@@ -381,7 +393,6 @@ export default function Personnel(){
       <dl className="details-grid personnel-profile-facts">
         <div><dt>UNC ID Number</dt><dd>{person.uncId}</dd></div>
         <div><dt>Full name</dt><dd>{person.name}</dd></div>
-        <div><dt>Position</dt><dd>{person.position}</dd></div>
         <div><dt>Designation</dt><dd>{designationLabel(person)}</dd></div>
         <div><dt>Organizational responsibility</dt><dd>{responsibilityLabel(person)}</dd></div>
         {canReadPrivate&&<div className="personnel-profile-contact"><dt>Contact Number</dt><dd>{person.contact||'\u2014'}</dd></div>}
@@ -435,7 +446,7 @@ export default function Personnel(){
         <button className={confirmation==='deactivate'?'danger':'primary'} type="button" onClick={confirmStatus}>{confirmation==='deactivate'?'Confirm Deactivation':'Confirm Reactivation'}</button>}
     </footer>
   </>}</Modal>}
-  </>
+  </div>
 }
 
 

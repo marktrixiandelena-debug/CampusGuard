@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Bar, BarChart, CartesianGrid, LabelList, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { BarChart3, CalendarClock, Info, PieChart, TrendingUp } from 'lucide-react'
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useDemo } from '../../app/store'
 import { useCampusDate } from '../../shared/hooks/useCampusDate'
 import { operationalPeriod } from './operational-summary'
@@ -29,8 +30,12 @@ function rank(rows:{name:string;value:number}[]):Ranking[]{
   const total=rows.reduce((sum,row)=>sum+row.value,0)
   return rows.sort((a,b)=>b.value-a.value||a.name.localeCompare(b.name)).map(row=>({...row,share:share(row.value,total),displayValue:`${number.format(row.value)} · ${share(row.value,total)}`}))
 }
-function NoRecords({name}:{name:string}){
-  return <div className="analytics-empty"><strong>No {name} recorded for this period</strong><p>Try another date range or reset the filters.</p></div>
+function NoRecords({label,icon}:{label:string;icon:'trend'|'pie'|'bars'|'duty'}){
+  const Icon=icon==='trend'?TrendingUp:icon==='pie'?PieChart:icon==='bars'?BarChart3:CalendarClock
+  return <div className="analytics-empty"><Icon size={22} aria-hidden="true"/><span>{label}</span></div>
+}
+function InfoHint({label}:{label:string}){
+  return <span className="analytics-info-hint" title={label} aria-label={label} tabIndex={0}><Info size={15} aria-hidden="true"/></span>
 }
 function Timeline({data,series,title,interval}:{data:TimelinePoint[];series:Series[];title:string;interval:string}){
   const scale=countScale(data.flatMap(row=>series.map(s=>row[s.key])))
@@ -46,17 +51,31 @@ function Timeline({data,series,title,interval}:{data:TimelinePoint[];series:Seri
     </ResponsiveContainer>
   </div><p className="analytics-axis-caption">{series===visitSeries?'Visitor entries':'Reports'} per {interval} · campus local time{data.some(row=>row.label.endsWith('*'))?' · * Partial month':''}</p></>
 }
-function RankingChart({data,color,title,unit}:{data:Ranking[];color:string;title:string;unit:string}){
-  const scale=countScale(data.map(row=>row.value))
-  return <><div className="analytics-chart" style={{height:Math.max(250,data.length*56+56)}}><ResponsiveContainer width="100%" height="100%" minWidth={0}>
-    <BarChart data={data} layout="vertical" accessibilityLayer aria-label={`${title}. Use arrow keys to explore exact values.`} margin={{top:8,right:90,bottom:12,left:0}}>
-      <CartesianGrid horizontal={false} stroke="#e2e8f0" strokeDasharray="3 4"/>
-      <XAxis type="number" tick={tick} axisLine={false} tickLine={false} allowDecimals={false} domain={[0,scale.top]} ticks={scale.ticks} tickMargin={8}/>
-      <YAxis dataKey="name" type="category" width={110} tick={tick} axisLine={false} tickLine={false} interval={0}/>
-      <Tooltip contentStyle={tooltipStyle} cursor={{fill:'#f1f5f9'}} formatter={(value,_,entry)=>[`${number.format(Number(value))} (${entry.payload.share})`,unit]}/>
-      <Bar dataKey="value" name={unit} fill={color} radius={[0,4,4,0]} maxBarSize={20} isAnimationActive={false}><LabelList dataKey="displayValue" position="right" fill="#334155" fontSize={12} offset={8}/></Bar>
-    </BarChart>
-  </ResponsiveContainer></div><p className="analytics-axis-caption">Number of {unit.toLowerCase()} · labels show count and share</p></>
+function DutyAssignmentCard({assigned,vacant,personnel,groups}:{assigned:number;vacant:number;personnel:number;groups:Ranking[]}){
+  const total=assigned+vacant
+  const pct=total>0?Math.round((assigned/total)*100):0
+  const maxGroup=Math.max(1,...groups.map(group=>group.value))
+  return <div className="analytics-duty-card">
+    <div className="analytics-coverage-summary" role="img" aria-label={`Duty assignment coverage: ${pct}% (${number.format(assigned)} of ${number.format(total)} duty windows assigned, ${number.format(vacant)} vacant, ${number.format(personnel)} distinct personnel).`}>
+      <div className="analytics-coverage-headline">
+        <strong>{pct}%</strong>
+        <span>{number.format(assigned)} of {number.format(total)} duty windows assigned · {number.format(personnel)} {personnel===1?'person':'personnel'}</span>
+      </div>
+      <div className="analytics-status-track" aria-hidden="true"><div className="analytics-coverage-fill" style={{width:`${pct}%`}}/></div>
+      <div className="analytics-coverage-split">
+        <span>{number.format(assigned)} Assigned</span>
+        <span>{number.format(vacant)} Vacant</span>
+      </div>
+    </div>
+    {groups.length>0&&<div className="analytics-group-breakdown">
+      <h3>Assigned Duties by Group</h3>
+      <ul className="analytics-group-list">{groups.map(group=><li key={group.name}>
+        <div className="analytics-group-meta"><span>{group.name}</span><strong>{number.format(group.value)}</strong></div>
+        <div className="analytics-status-track" aria-hidden="true"><div className="analytics-coverage-fill" style={{width:`${(group.value/maxGroup)*100}%`}}/></div>
+      </li>)}</ul>
+    </div>}
+    <p className="analytics-duty-note">Scheduled assignments only. Attendance is unverified.</p>
+  </div>
 }
 function RankingTable({title,data,unit,columnLabel}:{title:string;data:Ranking[];unit:string;columnLabel:string}){
   return <div className="analytics-table-scroll" role="region" aria-label={title} tabIndex={0}><table><caption>{title}</caption><thead><tr><th scope="col">{columnLabel}</th><th scope="col">{unit}</th><th scope="col">Share of total</th></tr></thead><tbody>{data.length?data.map(row=><tr key={row.name}><th scope="row">{row.name}</th><td>{number.format(row.value)}</td><td>{row.share}</td></tr>):<tr><td colSpan={3}>No records in this period.</td></tr>}</tbody><tfoot><tr><th scope="row">Total</th><td>{number.format(data.reduce((sum,row)=>sum+row.value,0))}</td><td>{data.some(row=>row.value)?'100%':'0%'}</td></tr></tfoot></table></div>
@@ -107,7 +126,13 @@ export default function Analytics(){
     {module:'Security Personnel',label:'Scheduled Assignments',value:number.format(coverage.assigned),note:'Finalized duty windows · Attendance unverified',color:colors.assignments},
   ].filter(row=>visible(row.module))
   const reset=()=>{setPeriod('This Month');setSource('All Modules');setFrom(today);setTo(today)}
-  const changePeriod=(value:string)=>{if(value==='Custom'&&range){setFrom(range.from);setTo(range.to)}setPeriod(value)}
+  const isDefaultFilters=period==='This Month'&&source==='All Modules'&&to.slice(0,7)===today.slice(0,7)
+  const changePeriod=(value:string)=>{
+    if(value==='Custom'&&range){setFrom(range.from);setTo(range.to)}
+    else if(value==='This Month'&&!to){setTo(today)}
+    setPeriod(value)
+  }
+  const totalDutyWindows=coverage.assigned+coverage.vacant
 
   return <div className={`analytics-page${source!=='All Modules'?' analytics-single-module':''}`}>
     <Heading title="Security Analytics" subtitle="Operational activity trends and summaries across campus security records"/>
@@ -116,37 +141,48 @@ export default function Analytics(){
       <div className="analytics-presets"><span className="analytics-field-label">Reporting period</span><Segments label="Analytics reporting period" options={analyticsPeriods} value={period} change={changePeriod}/></div>
       <div className="analytics-filter-controls">
         {period==='Custom'&&<Field label="From"><input aria-label="Analytics start date" type="date" value={from} max={to||undefined} required onChange={e=>setFrom(e.target.value)}/></Field>}
-        <Field label={period==='Custom'?'To':period==='This Month'?'Date in month':period==='This Year'?'Date in year':period==='Today'?'Selected date':'Period ending'}><input aria-label="Analytics end date" type="date" value={to} min={period==='Custom'?from:undefined} required onChange={e=>setTo(e.target.value)}/></Field>
+        {period==='This Month'
+          ?<Field label="Month"><input aria-label="Analytics month" type="month" value={to.slice(0,7)} required onChange={e=>setTo(e.target.value?`${e.target.value}-01`:'')}/></Field>
+          :<Field label={period==='Custom'?'To':period==='This Year'?'Date in year':period==='Today'?'Selected date':'Period ending'}><input aria-label="Analytics end date" type="date" value={to} min={period==='Custom'?from:undefined} required onChange={e=>setTo(e.target.value)}/></Field>}
         <Field label="Source module"><Select label="Analytics source module" value={source} change={setSource} options={sources}/></Field>
-        <button className="outline" onClick={reset}>Reset Filters</button>
+        <button className="outline" disabled={isDefaultFilters} onClick={reset}>Reset Filters</button>
       </div>
       {range?<div className="analytics-active-range" aria-live="polite"><strong>{range.from===range.to?formatReportDate(range.from):`${formatReportDate(range.from)} – ${formatReportDate(range.to)}`}</strong><span>{source!=='All Modules'?`${source} · `:''}{interval==='hour'?'Hourly':interval==='day'?'Daily':interval==='week'?'Weekly':'Monthly'} trends · Asia/Manila</span></div>:<p className="analytics-range-error" role="alert">Choose valid dates. The start date must be on or before the end date.</p>}
     </section>
     {range&&<>
       <Stats title="Period overview" metadata={source!=='All Modules'?source:undefined} rows={summaryRows}/>
       <div className="analytics-grid">
-        {visible('Gate & Access')&&<Panel title="Visitor Entries Over Time" className="analytics-card">
-          {visits.length?<Timeline data={timeline} series={visitSeries} title="Visitor entries over time" interval={interval}/>:<NoRecords name="admitted visitor entries"/>}
-          <p className="analytics-takeaway">{peak?<>Peak: <strong>{number.format(peak)} entries</strong> · {buckets[peakIndex].detail}{peakTies>1?` (and ${peakTies-1} other ${interval}${peakTies>2?'s':''})`:''}.</>:'Only admitted visits count toward this trend.'}</p>
+        {visible('Gate & Access')&&<Panel title="Visitor Entries Over Time" className="analytics-card"
+          action={<InfoHint label="Admitted visitor entries only; excludes denied entries."/>}>
+          {visits.length?<><Timeline data={timeline} series={visitSeries} title="Visitor entries over time" interval={interval}/>
+            {peak>0&&<p className="analytics-inline-meta">Peak: <strong>{number.format(peak)} entries</strong> · {buckets[peakIndex].detail}{peakTies>1?` (+${peakTies-1} tied)`:''}</p>}</>
+            :<NoRecords label="No visitor entries" icon="trend"/>}
         </Panel>}
-        {visible('Security Incidents')&&<Panel title="Incidents by Status" className="analytics-card">
-          {incidents.length?<IncidentStatusChart open={openIncidents} resolved={resolvedIncidents}/>:<NoRecords name="incidents"/>}
-          <p className="analytics-takeaway">Reflects the current status of incidents recorded within the selected period.</p>
+        {visible('Security Incidents')&&<Panel title="Incidents by Status" className="analytics-card"
+          action={<InfoHint label="Reflects the current status of incidents recorded within the selected period."/>}>
+          {incidents.length?<><IncidentStatusChart open={openIncidents} resolved={resolvedIncidents}/>
+            <p className="analytics-inline-meta">Current status of incidents recorded in this period.</p></>
+            :<NoRecords label="No incidents recorded" icon="pie"/>}
         </Panel>}
-        {visible('Lost & Found')&&<Panel title="Lost & Found Reports Over Time" className="analytics-card">
-          {items.length?<Timeline data={timeline} series={itemSeries} title="Lost and found reports over time" interval={interval}/>:<NoRecords name="lost or found reports"/>}
-          <div className="analytics-statuses"><span><strong>{number.format(returnedItems)}</strong> Currently marked returned</span><span><strong>{number.format(possibleMatches)}</strong> With possible matches</span></div>
-          <p className="analytics-takeaway">Current statuses belong to reports dated in this range; they do not indicate when an item was returned or matched.</p>
+        {visible('Lost & Found')&&<Panel title="Lost & Found Reports Over Time" className="analytics-card"
+          action={<InfoHint label="Statuses reflect current state of item reports dated in this period."/>}>
+          {items.length?<><Timeline data={timeline} series={itemSeries} title="Lost and found reports over time" interval={interval}/>
+            {(returnedItems>0||possibleMatches>0)&&<div className="analytics-statuses">
+              {returnedItems>0&&<span><strong>{number.format(returnedItems)}</strong> Returned</span>}
+              {possibleMatches>0&&<span><strong>{number.format(possibleMatches)}</strong> Possible matches</span>}
+            </div>}</>
+            :<NoRecords label="No item reports recorded" icon="bars"/>}
         </Panel>}
-        {visible('Security Personnel')&&<Panel title="Coverage by Finalized Duty Group" className="analytics-card">
-          <p className="panel-subtitle">{coverage.slots} finalized duty slots · {coverage.vacant} vacant windows · {coverage.personnel} distinct assigned personnel</p>
-          {coverage.assigned?<RankingChart data={dutyGroups} title="Assigned windows by duty group" color={colors.assignments} unit="Duty windows"/>:<NoRecords name="scheduled assignments"/>}
-          <p className="analytics-takeaway">Attendance is unverified.</p>
+        {visible('Security Personnel')&&<Panel title="Assigned Duties by Group" className="analytics-card"
+          action={<InfoHint label="Scheduled assignments from finalized rosters only. Attendance is unverified."/>}>
+          {totalDutyWindows>0
+            ?<DutyAssignmentCard assigned={coverage.assigned} vacant={coverage.vacant} personnel={coverage.personnel} groups={dutyGroups}/>
+            :<NoRecords label="No scheduled duties" icon="duty"/>}
           {db.finalizedUnavailable&&<p className="callout amber">A finalized snapshot is unavailable. Its duties are excluded.</p>}
         </Panel>}
       </div>
       <details className="panel analytics-data" open={showData} onToggle={e=>setShowData(e.currentTarget.open)}>
-        <summary>Data tables <span>Exact chart values for the selected filters</span></summary>
+        <summary>Data Tables <span>View exact values</span></summary>
         {showData&&<div className="analytics-table-content">
           <p>Use arrow keys to explore charts, or read the values below. Zero means no matching records. * marks a partial month; weekly rows show their exact included dates.</p>
           {(visible('Gate & Access')||visible('Lost & Found'))&&<div className="analytics-table-scroll" role="region" aria-label="Activity over time data" tabIndex={0}><table>

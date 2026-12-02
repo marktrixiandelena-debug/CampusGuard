@@ -90,7 +90,7 @@ export function bootstrapHead(input:{name?:string;uncId?:string;password?:string
   const name=input.name?.trim(),uncId=input.uncId?.trim(),password=input.password??''
   if(!name&&!uncId&&!password)return {status:'unconfigured' as const,people:[] as Person[],accounts:[] as MockAccount[]}
   if(!name||!uncId||credentialError('Security Head',password))return {status:'invalid' as const,people:[] as Person[],accounts:[] as MockAccount[]}
-  const person:Person={id:headPersonId,name,uncId,status:'Active',position:'Senior Security Personnel',contact:'',organizationalResponsibility:'Security Head'}
+  const person:Person={id:headPersonId,name,uncId,status:'Active',contact:'',organizationalResponsibility:'Security Head'}
   const account:MockAccount={id:headAccountId,personId:person.id,role:'Security Head',enabled:true,gates:[],prepareFormalReport:false,credential:password}
   return {status:'ready' as const,people:[person],accounts:[account]}
 }

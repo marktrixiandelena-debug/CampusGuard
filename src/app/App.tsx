@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createBrowserRouter, createRoutesFromElements, RouterProvider, Navigate, Route, Outlet, useNavigate, useLocation } from 'react-router'
-import { ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen, ShieldCheck, UserRound, UsersRound, X } from 'lucide-react'
+import { ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen, ShieldCheck, UserRound, X } from 'lucide-react'
 import '../styles/App.css'
 import '../styles/modules.css'
 import '../styles/refinements.css'
@@ -67,7 +67,6 @@ function Shell(){
   const sidebar=useRef<HTMLElement>(null),menu=useRef<HTMLButtonElement>(null),main=useRef<HTMLElement>(null)
   const accountMenu=useRef<HTMLDivElement>(null),accountTrigger=useRef<HTMLButtonElement>(null),accountList=useRef<HTMLDivElement>(null)
   const profile=db.people.find(person=>person.id===user.personId)
-  const canManageAccounts=canAccessPath(user,'/accounts')
   useEffect(()=>{const media=matchMedia('(max-width:1023px)');const change=()=>{setMobile(media.matches);if(!media.matches)setDrawer(false)};media.addEventListener('change',change);return()=>media.removeEventListener('change',change)},[])
   useEffect(()=>{
     if(!accountOpen)return
@@ -123,14 +122,15 @@ function Shell(){
       <nav aria-label="Main navigation">{navigation.map(group=><section key={group.title}><h2>{group.title}</h2>{group.links.map(link=><button key={link.to} aria-label={link.label} aria-current={(location.pathname===link.to||(link.to==='/analytics'&&location.pathname==='/reports')||(link.to==='/personnel'&&location.pathname.startsWith('/personnel/')))?'page':undefined} onClick={()=>{navigate(link.to);setDrawer(false)}}><link.icon className="sidebar-icon" aria-hidden="true"/><span className="nav-label">{link.label}</span></button>)}</section>)}</nav>
       <div className="sidebar-footer"><button aria-label="Secure Logout" onClick={()=>{db.logout();navigate('/login',{replace:true})}}><LogOut className="sidebar-icon" aria-hidden="true"/><span className="nav-label">Secure Logout</span></button></div>
     </aside>
-    <div className="workspace" inert={mobile&&drawer}><header className="app-header"><button ref={menu} className="menu-button" aria-label="Open navigation" aria-expanded={drawer} aria-controls="main-navigation" onClick={()=>setDrawer(true)}><Menu size={20}/></button><button className="sidebar-toggle" aria-label={collapsed?'Expand sidebar':'Collapse sidebar'} aria-expanded={!collapsed} aria-controls="main-navigation" onClick={()=>setCollapsed(value=>!value)}>{collapsed?<PanelLeftOpen size={20}/>:<PanelLeftClose size={20}/>}</button><div className="brand header-brand-compact"><strong>CampusGuard</strong></div><div className="account account-menu" ref={accountMenu}><button ref={accountTrigger} type="button" className="account-trigger" aria-haspopup="menu" aria-expanded={accountOpen} aria-controls="account-menu-list" onClick={()=>setAccountPath(current=>current===location.pathname?null:location.pathname)}><div className="avatar" aria-hidden="true">{initials}</div><div className="identity"><strong title={user.name}>{user.name}</strong><small>{user.role}</small></div><ChevronDown size={16} className="account-chevron" aria-hidden="true"/></button>{accountOpen&&<div id="account-menu-list" ref={accountList} className="account-dropdown" role="menu" aria-label="Account menu"><button type="button" role="menuitem" onClick={()=>{setAccountPath(null);setProfileOpen(true)}}><UserRound size={16} aria-hidden="true"/>My Profile</button>{canManageAccounts&&<button type="button" role="menuitem" onClick={()=>{setAccountPath(null);navigate('/accounts')}}><UsersRound size={16} aria-hidden="true"/>User Accounts</button>}<hr/><button type="button" role="menuitem" className="account-signout" onClick={()=>{setAccountPath(null);db.logout();navigate('/login',{replace:true})}}><LogOut size={16} aria-hidden="true"/>Sign Out</button></div>}</div></header>
+    <div className="workspace" inert={mobile&&drawer}><header className="app-header"><button ref={menu} className="menu-button" aria-label="Open navigation" aria-expanded={drawer} aria-controls="main-navigation" onClick={()=>setDrawer(true)}><Menu size={20}/></button><button className="sidebar-toggle" aria-label={collapsed?'Expand sidebar':'Collapse sidebar'} aria-expanded={!collapsed} aria-controls="main-navigation" onClick={()=>setCollapsed(value=>!value)}>{collapsed?<PanelLeftOpen size={20}/>:<PanelLeftClose size={20}/>}</button><div className="brand header-brand-compact"><strong>CampusGuard</strong></div><div className="account account-menu" ref={accountMenu}><button ref={accountTrigger} type="button" className="account-trigger" aria-haspopup="menu" aria-expanded={accountOpen} aria-controls="account-menu-list" onClick={()=>setAccountPath(current=>current===location.pathname?null:location.pathname)}><div className="avatar" aria-hidden="true">{initials}</div><div className="identity"><strong title={user.name}>{user.name}</strong><small>{user.role}</small></div><ChevronDown size={16} className="account-chevron" aria-hidden="true"/></button>{accountOpen&&<div id="account-menu-list" ref={accountList} className="account-dropdown" role="menu" aria-label="Account menu"><button type="button" role="menuitem" onClick={()=>{setAccountPath(null);setProfileOpen(true)}}><UserRound size={16} aria-hidden="true"/>My Profile</button><hr/><button type="button" role="menuitem" className="account-signout" onClick={()=>{setAccountPath(null);db.logout();navigate('/login',{replace:true})}}><LogOut size={16} aria-hidden="true"/>Sign Out</button></div>}</div></header>
     <main id="main-content" ref={main} tabIndex={-1}>{location.state?.accessDenied&&<p className="route-notice" role="status">Your account does not have access to that page.</p>}<Outlet/></main></div>
     {profileOpen&&<Modal title="My Profile" close={()=>setProfileOpen(false)} instant>{dismiss=><>
       <dl className="details-grid">
         <div><dt>Name</dt><dd>{user.name}</dd></div>
         <div><dt>Role</dt><dd>{user.role}</dd></div>
         {profile?.uncId&&<div><dt>UNC ID</dt><dd>{profile.uncId}</dd></div>}
-        {profile?.position&&<div><dt>Position</dt><dd>{profile.position}</dd></div>}
+        {profile?.designation&&<div><dt>Designation</dt><dd>{profile.designation}</dd></div>}
+        {profile?.organizationalResponsibility&&<div><dt>Responsibility</dt><dd>{profile.organizationalResponsibility}</dd></div>}
       </dl>
       <Footer close={dismiss}/>
     </>}</Modal>}</div>
