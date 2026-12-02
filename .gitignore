@@ -39,3 +39,21 @@ dist-ssr
 
 # Internal documentation
 /docs/
+/IMPLEMENTATION.md
+/tech stack.txt
+
+# Local cloud credentials and prototype
+/.aws/
+/prototypes/phone-photo-relay/
+
+# Local verification source and reference material
+/.oxlintrc.json
+/scripts/
+/references/UNC_WEEKLY_DUTY_DETAILS_REFERENCE.md
+
+# Unused starter assets kept locally
+/public/favicon.svg
+/public/icons.svg
+/src/assets/hero.png
+/src/assets/react.svg
+/src/assets/vite.svg

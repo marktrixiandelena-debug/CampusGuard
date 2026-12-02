@@ -23,7 +23,7 @@ function helpTopics(user:SessionUser|null,demoMode:boolean):Topic[]{
     {id:'start',icon:LayoutDashboard,label:'Start your day',description:'Open your workspace',title:ownDuties?'Start your guard shift':'Start your day',
       stages:overview?['Review alerts','Open records','Check duty']:ownDuties?['Home','My Duty','Activity','Account']:['Open your dashboard','View personnel','Open an operational workspace'],
       steps:overview?['Open Dashboard and review the items needing attention.','Select an alert to review its related records.','Open Duty Schedule to review finalized rosters.']:
-        ownDuties?['Open Home to report an incident, view My Reports, or manage visitors at authorized gates.','Open My Duty to review finalized duty windows or switch to Legacy history. Attendance is unverified.','Open Activity to see your own submissions and visitor transactions.','Open Account to view your work profile, change your PIN, or sign out.']:
+        ownDuties?['Open Home to report an incident, view My Incidents, or manage visitors at authorized gates.','Open My Duty to review finalized duty windows or switch to Legacy history. Attendance is unverified.','Open Activity to see your own submissions and visitor transactions.','Open Account to view your work profile, change your PIN, or sign out.']:
         ['Open Dashboard and use the navigation for your workspaces.','Open Personnel to view the directory and read-only work profiles.','Open Duty Schedule, Gate & Visitor, or Lost & Found for the next task.'],
       links:[{label:ownDuties?'Open Home':'Open Dashboard',to:'/dashboard'},
         ...(deployment?[{label:'Open Duty Schedule',to:'/personnel/duty-schedule'}]:hasPermission(user,'personnel.read')?[{label:'Open Personnel',to:'/personnel'}]:[])]},
@@ -40,13 +40,12 @@ function helpTopics(user:SessionUser|null,demoMode:boolean):Topic[]{
       note:monitor?'The monitoring view shows redacted visit records.':ownDuties&&visitAccess?
         'Exact name lookup can find returning visitors from either gate. Ask the Security Head about ambiguous identities, entries recorded at another gate, or departures through a gate you cannot use.':undefined,
       links:[{label:ownDuties?'Open Visitors Inside':'Open Gate & Visitor',to:'/visitors'}]}]:[]),
-    ...(canRecordIncidents||canRecordOwn?[{id:'incidents',icon:ShieldAlert,label:canRecordOwn?'My Reports':'Record an incident',
+    ...(canRecordIncidents||canRecordOwn?[{id:'incidents',icon:ShieldAlert,label:ownDuties?'My Incidents':canRecordOwn?'My Reports':'Report Incident',
       description:canRecordOwn?'Submit and review your reports':'Add or update a case',title:canRecordOwn?'Submit an initial incident report':'Record or update an incident',
       stages:canRecordOwn?['Report Incident','Enter details','Review your report']:['Open form','Enter details','Save or update'],
       steps:canRecordOwn?['Select Report Incident from your dashboard. Reporting is available regardless of gate access.','Enter the location and what happened. Attach an evidence photo if available. Your signed-in identity is recorded automatically.','Select Submit Report. Open your report to see the original submission, reference, submission time, and current operational status.']:
-        ['Open Incidents and select Record Incident.','Enter the location and what happened. Attach a photo if available.','Select Save Incident. Use Update Incident later to assign a responder, classify the incident, or record a known occurrence time.'],
-      links:[{label:canRecordOwn?'Open My Reports':'Open Incidents',to:canRecordOwn?'/my-incidents':'/incidents'},
-        ...(ownDuties&&hasPermission(user,'incidents.prepareFormalReport')?[{label:'Prepare Reports',to:'/incident-reports'}]:[])]}]:[]),
+        ['Open Incidents and select Report Incident.','Enter the location and what happened. Attach a photo if available.','Select Submit Report. Open a record with View and select Update Incident to assign a responder, classify the incident, or record a known occurrence time.'],
+      links:[{label:ownDuties?'Open My Incidents':canRecordOwn?'Open My Reports':'Open Incidents',to:canRecordOwn?'/my-incidents':'/incidents'}]}]:[]),
     ...(hasPermission(user,'lostFound.record')?[{id:'items',icon:PackageSearch,label:'Record an item',description:'Lost or found, with a photo',
       title:'Record a lost or found item',stages:['Choose type','Describe item','Add photo','Save record'],
       steps:['Open Lost & Found and select Record Item. Choose Lost or Found.','Enter the item location, description, and reporter details. Include distinguishing features.','Optionally attach a photo. Use the preview to replace or remove it.','Select Save Record or use Save & Prepare Form to save the report and its document. Eligible open, unverified reports can be corrected with Edit Report.'],

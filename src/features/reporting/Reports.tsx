@@ -3,12 +3,12 @@ import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router'
 import { useDemo } from '../../app/store'
 import { useCampusDate } from '../../shared/hooks/useCampusDate'
-import { sources, isReportDate, formatReportDate, resolveAnalyticsRange } from './reporting'
+import { analyticsPeriods, sources, isReportDate, formatReportDate, resolveAnalyticsRange } from './reporting'
 import type { ReportRange } from './reporting'
 import { operationalPeriod } from './operational-summary'
 import { Field, Footer, Heading, Modal, Panel, Segments, Select, Tabs } from '../../shared/ui/ui'
 import { canAccessPath } from '../auth/auth-data'
-import { overviewTabs } from '../../app/navigation'
+import { reportsAnalyticsTabs } from '../../app/navigation'
 import { DashboardContext } from '../dashboard/DashboardContext'
 import './report-print.css'
 
@@ -20,18 +20,25 @@ type ReportDialog={stage:'generate';draft:ReportSettings}|{stage:'preview';snaps
 
 const copySettings=(settings:ReportSettings)=>({...settings,included:[...settings.included]})
 const dateError='Choose valid dates, with the start date before or on the end date.'
-const periodForReport:Record<string,string>={Daily:'Selected Day',Weekly:'Last 7 Days',Monthly:'Calendar Month',Yearly:'Calendar Year',Custom:'Custom'}
-const reportRange=(settings:ReportSettings)=>resolveAnalyticsRange(periodForReport[settings.period],settings.date,settings.from)
+const reportRange=(settings:ReportSettings)=>resolveAnalyticsRange(settings.period,settings.date,settings.from)
 const includedModules=(settings:ReportSettings)=>modules.filter(module=>settings.included.includes(module)&&(settings.scope==='All Modules'||settings.scope===module))
-const rangeLabel=({from,to}:ReportRange)=>from===to?formatReportDate(from):formatReportDate(from)+' to '+formatReportDate(to)
+const rangeLabel=({from,to}:ReportRange)=>from===to?formatReportDate(from):formatReportDate(from)+' – '+formatReportDate(to)
 
 function SettingsFields({settings,change}:{settings:ReportSettings;change:(patch:Partial<ReportSettings>)=>void}){
   const {period,date,from,scope}=settings
   const custom=period==='Custom'
+  const dateLabel=custom?'End Date':period==='This Month'?'Date in month':period==='This Year'?'Date in year':period==='Today'?'Report Date':'Period Ending'
+  const changePeriod=(next:string)=>{
+    if(next==='Custom'){
+      const current=reportRange(settings)
+      if(current){change({period:next,from:current.from,date:current.to});return}
+    }
+    change({period:next})
+  }
   return <div className={'report-config'+(custom?' report-config-custom':'')}>
-    <div className="report-period"><Field label="REPORTING PERIOD"><Segments label="Report period" options={['Daily','Weekly','Monthly','Yearly','Custom']} value={period} change={period=>change({period})}/></Field></div>
+    <div className="report-period"><Field label="REPORTING PERIOD"><Segments label="Report period" options={analyticsPeriods} value={period} change={changePeriod}/></Field></div>
     {custom&&<Field label="Start Date"><input aria-label="Report start date" type="date" value={from} max={date} onChange={e=>change({from:e.target.value})}/></Field>}
-    <Field label={custom?'End Date':'Report Date'}><input aria-label="Report date" type="date" value={date} min={custom?from:undefined} onChange={e=>change({date:e.target.value})}/></Field>
+    <Field label={dateLabel}><input aria-label="Report date" type="date" value={date} min={custom?from:undefined} onChange={e=>change({date:e.target.value})}/></Field>
     <Field label="Include records from"><Select label="Report source module" value={scope} change={scope=>change({scope})} options={sources}/></Field>
   </div>
 }
@@ -59,7 +66,7 @@ export default function Reports(){
   const [committed,setCommitted]=useState<ReportSettings>(()=>{
     const from=params.get('from')??'',to=params.get('to')??'',source=params.get('source')??''
     const range=isReportDate(from)&&isReportDate(to)&&from<=to
-    return {period:range?'Custom':'Daily',date:range?to:today,from:range?from:today,
+    return {period:range?'Custom':'Today',date:range?to:today,from:range?from:today,
       scope:sources.includes(source)?source:'All Modules',included:modules}
   })
   const [dialog,setDialog]=useState<ReportDialog|null>(null)
@@ -84,7 +91,7 @@ export default function Reports(){
     const {coverage}=totals
     const metrics:Record<string,Record<string,number>>={
       'Gate & Access':{'Admitted visitor entries':totals.visits.length,'Vehicle entries':totals.vehicleEntries},
-      'Security Incidents':{'Incidents recorded':totals.incidents.length,'Current open cases from this period':totals.openIncidents},
+      'Security Incidents':{'Incidents recorded':totals.incidents.length,'Current open cases from this period':totals.openIncidents,'Current resolved cases from this period':totals.resolvedIncidents},
       'Lost & Found':{'Item reports':totals.items.length,'Reports with possible matches':totals.possibleMatches,'Currently marked returned':totals.returnedItems},
       'Security Personnel':{'Finalized duty slots':coverage.slots,'Assigned duty windows':coverage.assigned,'Vacant duty windows':coverage.vacant,'Distinct assigned personnel':coverage.personnel},
     }
@@ -103,24 +110,24 @@ export default function Reports(){
     return ()=>{cancelAnimationFrame(frame);window.removeEventListener('afterprint',finish)}
   },[printing,preview,mayPrint])
 
-  return <><DashboardContext/><Heading title="Security Reports" subtitle="Prepare aggregate reports from operational records"/><Tabs rows={overviewTabs.filter(tab=>canAccessPath(db.currentUser,tab.to))}/>
+  return <><DashboardContext/><Heading title="Security Reports" subtitle="Prepare aggregate operational summary reports for review or printing"/><Tabs rows={reportsAnalyticsTabs.filter(tab=>canAccessPath(db.currentUser,tab.to))}/>
     <Panel title="Prepare Security Report">
-      <p className="panel-subtitle">Choose the period and records to include.</p>
       <div className="report-settings">
         <SettingsFields settings={committed} change={patch=>setCommitted({...committed,...patch})}/>
-        {range?<p className="muted">Covered dates: {rangeLabel(range)}</p>:<p className="error-text" role="alert">{dateError}</p>}
-        {effective.length?<p className="muted">Included: {effective.join(', ')}</p>:<p className="error-text" role="alert">Choose at least one module in PDF export settings.</p>}
+        {range?<p className="muted">Covered dates: <strong>{rangeLabel(range)}</strong> · Asia/Manila</p>:<p className="error-text" role="alert">{dateError}</p>}
+        {effective.length===0?<p className="error-text" role="alert">Choose at least one module in Export Settings.</p>:
+          effective.length<modules.length&&<p className="muted">Included: {effective.join(', ')}</p>}
         <div className="report-actions">
           <button className="primary" disabled={!range||!effective.length} onClick={event=>{
             opener.current=event.currentTarget;openPreview(committed)
           }}>Preview Report</button>
           <button className="outline" onClick={event=>{
             opener.current=event.currentTarget;setDialog({stage:'generate',draft:copySettings(committed)})
-          }}>PDF export settings</button>
+          }}>Export Settings</button>
         </div>
       </div>
     </Panel>
-    {draft&&<Modal title="PDF Export Settings" close={close}>{dismiss=><>
+    {draft&&<Modal title="Export Settings" close={close}>{dismiss=><>
       <SettingsFields settings={draft} change={patch=>setDialog({stage:'generate',draft:{...draft,...patch}})}/>
       {!reportRange(draft)&&<p className="error-text" role="alert">{dateError}</p>}
       <h3 id="report-source-modules">Include source-module summaries</h3>

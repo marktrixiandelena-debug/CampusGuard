@@ -29,7 +29,7 @@ export default function OfficerDashboard(){
   const activeHref=dashboardHref(personnelPath,{status:'Active'})
   const custodyHref=dashboardHref(itemsPath,{view:'awaiting-return'})
   const actions=[
-    {allowed:canAccessPath(user,'/my-incidents'),label:'Report incident',icon:PackagePlus,href:dashboardHref('/my-incidents',{action:'new'})},
+    {allowed:canAccessPath(user,'/my-incidents'),label:'Report Incident',icon:PackagePlus,href:dashboardHref('/my-incidents',{action:'new'})},
     {allowed:canAccessPath(user,'/my-incidents'),label:'My incident reports',icon:PackagePlus,href:dashboardHref('/my-incidents')},
     {allowed:canMonitor,label:'Monitor gates',icon:DoorOpen,href:dashboardHref(gatePath)},
     {allowed:hasPermission(user,'lostFound.record'),label:'Record an item',icon:PackagePlus,href:dashboardHref(itemsPath,{action:'new'})},

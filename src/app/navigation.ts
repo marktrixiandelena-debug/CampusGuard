@@ -1,5 +1,5 @@
 import { LayoutDashboard, ChartNoAxesColumn, DoorOpen, ShieldAlert, PackageSearch, CalendarDays, BookOpen, UsersRound } from 'lucide-react'
-export const overviewTabs=[{label:'Dashboard',to:'/dashboard'},{label:'Analytics',to:'/analytics'},{label:'Reports',to:'/reports'}]
+export const reportsAnalyticsTabs=[{label:'Analytics',to:'/analytics'},{label:'Reports',to:'/reports'}]
 export const personnelTabs=[{label:'Personnel',to:'/personnel'},{label:'Duty Schedule',to:'/personnel/duty-schedule',end:false},{label:'Activity History',to:'/personnel/activity-history'}]
 
 export const appNavigation=[

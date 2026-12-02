@@ -1,59 +1,37 @@
-﻿# CampusGuard frontend
+# CampusGuard frontend
 
-React, TypeScript, Vite, Tailwind CSS 4, React Router, Lucide React, and Recharts. Uses fictional local records only. No backend, database, or API integration. Login, roles, and gate permissions are browser-only demonstrations.
+CampusGuard is a React and Vite prototype for campus security workflows. It uses fictional data and browser-only sign-in and permissions. Changes live in memory and reset when the page reloads. The app has no backend or database. Use fictional data in every mode.
 
-## Run
+## Install and run the demo
 
-- `npm ci` (if dependencies are not installed)
-- `npm run dev` (demo with three accounts)
-- `npm run dev:standard` (standard sign-in)
-- `npm run build`
-- `npm run preview -- --host 127.0.0.1 --port 4173`
+Use Node.js 22.22.0 or newer with npm. Node.js 26 is recommended.
 
-Standard mode signs in using the UNC ID Number and the account password or PIN.
-To configure its first linked Security Head, copy `.env.example` to the
-Git-ignored `.env.local` and restart Vite or rebuild. Use fictional data only
-because Vite exposes these values to the client. Missing or invalid values leave
-the standard app unprovisioned. Account and credential changes reset on refresh.
+```sh
+npm ci
+npm run dev
+```
 
-Use `npm run dev` to try the Security Head, Detachment Officer,
-and Security Guard demo accounts without credentials. Use **Secure Logout** to
-try a different account. For a demo preview, run `npm run build -- --mode demo`
-before the preview command. The three linked profiles are fictional and start
-with empty operational records. Standard mode requires credentials.
+Open http://127.0.0.1:5173 and choose a demo role. The development server requires port 5173 to be free. No environment file is needed. Operational records start empty.
 
-## Verify
+## Standard-mode sign-in
 
-- `npm run lint`
-- `npm run test:data`
-- Run `npm run build` in standard mode first, then run `npm run test:browser`. The runner starts its own previews and separately checks standard startup, interactive sign-in and User Accounts, empty demo operations, and fixture-backed regressions.
+Stop the demo server. Copy `.env.example` to `.env.local` using `cp .env.example .env.local` in a POSIX shell or `Copy-Item .env.example .env.local` in PowerShell. The template supplies a fictional Security Head name, UNC ID, and password. Use fictional values if you customize them. The password must have at least eight characters.
 
-The dev server uses port 5173 with strict port checking. After renaming imported source files, restart Vite if it continues requesting an old filename. Browser checks also fail on unsuccessful JavaScript module requests. Browser-profile artifacts in `.verification/` are excluded from Vite's watcher.
+```sh
+npm run dev:standard
+```
 
-The browser verification uses Windows Edge and Node's built-in WebSocket. Node 26 was used for verification; the data test needs Node support for importing erasable TypeScript. Screenshots are written to ignored `.verification/`.
+Sign in using the configured UNC ID and password. Missing or invalid values leave sign-in unprovisioned. Vite exposes all three `VITE_CAMPUSGUARD_HEAD_*` settings in the browser bundle, including the prototype password. Restart the dev server or rebuild after changing them.
 
-## Routes and demo behavior
+## Build and preview
 
-- `/dashboard`: Security Head overview with four linked summaries, outstanding-work links, quick actions, and the five most recent incident/visitor/Lost & Found logbook records. Daily visitors use the sample date; outstanding incidents/items include all dates; scheduled guards are distinct personnel on the labeled 6am–2pm shift. Detailed charts remain in Analytics.
-- `/visitors`: access history, combined search/gate/date filters, and details.
-- `/lost-found`: table/grid, filters and sorting, local record/photo creation, match linking, ownership verification, and physical release.
-- `/personnel`: directory, search/status filtering, registration and profiles.
-- `/personnel/duty-schedule`: draft, validate, and finalize weekly rosters as Security Head or Detachment Officer. Finalized rosters are read-only and drive scheduled coverage. Print UNC-FM-SO-09 for physical signatures and paper approval. Temporary reassignment keeps its separate approval workflow.
-- `/personnel/activity-history`: local event history and details.
-- `/incidents`: situation/type/report filters, search, sorting, recording, viewing, and updating.
-- `/analytics`: visitor and Lost & Found timelines, ranked incident/assignment bars, date presets and custom ranges, source filtering, and expandable exact-value tables. Defaults to the populated September 2026 sample. A selected day uses hourly buckets; short ranges use daily buckets; longer custom ranges use weekly or monthly buckets. Calendar presets include the complete month/year. Counts use campus-local dates (Asia/Manila), independently of the browser timezone. Returned/matched figures describe current statuses of reports dated in the range, not historical status transitions.
-- `/reports`: report configuration, archive filtering/search, preview, metadata, regeneration, and export notices.
+```sh
+npm run build
+npm run preview -- --host 127.0.0.1 --port 4173 --strictPort
+```
 
-All changes remain in memory across frontend navigation; a reload restores the fixtures. The demo date is October 19, 2026. Older fictional September records populate Analytics. Dashboard, operational tables, charts, and previews share the same data. Finalization records planned duty coverage. UNC approval and attendance are separate. Supported forms and reports use browser printing and Save as PDF.
+Open http://127.0.0.1:4173. The default build uses standard mode and reads the account settings at build time. For a credential-free demo build, run `npm run build -- --mode demo` before starting preview. Install the build dependencies with plain `npm ci` before building.
 
-Dashboard links use `from=dashboard` for a visible return link and validated `view` presets for matching source filters. Visitor, incident, and item filters are stored in the URL, so reloads and browser Back/Forward preserve them. `record=<id>` opens the existing detail dialog; `action=new` opens the incident or item creation form. These one-time requests are consumed without adding history entries. Missing records show a dismissible message. Duty-schedule links accept a date and optional Manila time to find relevant Finalized rosters. Older assignment links redirect to Duty Schedule. Security Head and Security Guard views use demo route and gate restrictions; these are not server-enforced authorization.
+## Static deployment
 
-## Interface design
-
-The interface uses a restrained navy, white, and slate institutional palette. Shared colors, spacing, radii, shadows, and motion tokens live in `src/styles/index.css`; component styles remain in their existing stylesheets. UI/UX Pro Max written guidance informs accessibility and layout; no external fonts, images, or animation packages are required.
-
-Desktop navigation expands to 256px and collapses to a 72px icon rail with accessible labels. Below 1024px, navigation becomes an overlay drawer with focus containment, Escape dismissal, and focus restoration. The collapse preference lasts for the mounted session.
-
-Shared dialogs use native dialog semantics, a 200ms fade/scale entrance, and a 150ms cancellation exit. Modal children receive an animated dismissal callback; successful record operations retain their existing completion behavior. Dashboard cards use a 250ms fade/slide entrance, charts reveal over 250ms without animating data updates, and action buttons use subtle hover shadows. Existing success messages and notices animate in; explicit notice dismissal animates out without changing message lifetimes. Status badge colors transition over 150ms. Page opacity transitions run only on pathname changes. Reduced-motion preferences remove motion and dismissal delays.
-
-Browser verification covers workflow behavior, sidebar collapse, drawer keyboard handling, modal focus restoration, reduced motion, and responsive layouts. Screenshot artifacts are stored under ignored `.verification/`.
+Build from a clean checkout and publish the generated `dist/` directory at the root of a static HTTPS site. Configure the host to serve files normally and return `index.html` for frontend routes such as `/incidents` so direct links and reloads work. A subpath deployment requires matching asset and router base paths. The Vite preview command is for local verification. Camera capture requires HTTPS or localhost and browser permission.

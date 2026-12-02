@@ -50,7 +50,7 @@ export default function GuardAccounts(){
         const person=db.people.find(row=>row.id===account.personId)
         return <li key={account.id}><div><h3>{accountName(account,db.people)}</h3><p>{account.role} &middot; UNC ID: {person?.uncId??'Not recorded'}</p>
           {account.role==='Security Guard'&&<p>Gate access follows finalized RFID entrance duties.</p>}
-          <p>Formal report preparation &middot; {account.role==='Security Head'?'Inherent':account.prepareFormalReport?'Granted':'No grant'}</p></div>
+          {account.role!=='Security Guard'&&<p>Formal report preparation &middot; {account.role==='Security Head'?'Inherent':account.prepareFormalReport?'Granted':'No grant'}</p>}</div>
           <div className="account-row-actions"><Badge value={!account.enabled?'Disabled':person?.status!=='Active'?'Personnel inactive':'Active'}/>
             <select aria-label={`Actions for ${person?.uncId??accountName(account,db.people)}`} value="" onChange={event=>{
               const value=event.target.value
@@ -58,7 +58,8 @@ export default function GuardAccounts(){
               else open(value as AccountStage,account.id)
             }}><option value="" disabled>Actions</option>
               <option value="reset">{account.role==='Security Head'?'Change own password':account.role==='Security Guard'?'Reset PIN':'Reset Password'}</option>
-              {account.role!=='Security Head'&&<><option value="formalReport">Formal report preparation</option>
+              {account.role==='Detachment Officer'&&<option value="formalReport">Formal report preparation</option>}
+              {account.role!=='Security Head'&&<>
                 <option value={account.enabled?'disable':'enable'}>{account.enabled?'Disable Account':'Enable Account'}</option></>}
             </select>
           </div>

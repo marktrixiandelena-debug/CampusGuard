@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode, SyntheticEvent } from 'react'
 import { Link, NavLink } from 'react-router'
 import { Search, X } from 'lucide-react'
-export function Modal({title,subtitle,children,close,onDismissRequest,wide=false,instant=false,className=''}:{title:string;subtitle?:string;children:ReactNode|((dismiss:()=>void)=>ReactNode);close:()=>void;onDismissRequest?:(dismiss:()=>void)=>void;wide?:boolean;instant?:boolean;className?:string}){
+export function Modal({title,subtitle,badge,children,close,onDismissRequest,wide=false,instant=false,className=''}:{title:string;subtitle?:string;badge?:ReactNode;children:ReactNode|((dismiss:()=>void)=>ReactNode);close:()=>void;onDismissRequest?:(dismiss:()=>void)=>void;wide?:boolean;instant?:boolean;className?:string}){
   const titleId=useId()
   const [dialog,setDialog]=useState<HTMLDialogElement|null>(null)
   const opener=useRef<HTMLElement|null>(null)
@@ -40,7 +40,7 @@ export function Modal({title,subtitle,children,close,onDismissRequest,wide=false
       dismiss()
     })
   }
-  return <dialog className={[wide?'wide-dialog':'',instant?'instant-dialog':'',className].filter(Boolean).join(' ')} ref={mount} onCancel={cancel} onClick={e=>{if(e.target===e.currentTarget)dismiss()}} aria-labelledby={titleId}><div className="dialog-heading"><div><h2 id={titleId}>{title}</h2>{subtitle&&<p className="muted">{subtitle}</p>}</div><button type="button" aria-label="Close dialog" onClick={dismiss}><X size={18}/></button></div>{typeof children==='function'?children(dismiss):children}</dialog>
+  return <dialog className={[wide?'wide-dialog':'',instant?'instant-dialog':'',className].filter(Boolean).join(' ')} ref={mount} onCancel={cancel} onClick={e=>{if(e.target===e.currentTarget)dismiss()}} aria-labelledby={titleId}><div className="dialog-heading"><div className="dialog-heading-main"><div className="dialog-heading-title"><h2 id={titleId}>{title}</h2>{badge}</div>{subtitle&&<p className="muted">{subtitle}</p>}</div><button type="button" aria-label="Close dialog" onClick={dismiss}><X size={18}/></button></div>{typeof children==='function'?children(dismiss):children}</dialog>
 }
 export function Heading({title,subtitle,action}:{title:string;subtitle?:string;action?:ReactNode}){return <div className="page-heading"><div><h1>{title}</h1>{subtitle&&<p>{subtitle}</p>}</div>{action}</div>}
 export function Stats({rows,context,title,metadata}:{rows:{label:string;value:string|number;note:string;color?:string;href?:string;action?:string;emphasis?:'urgent'|'attention'}[];context?:string;title?:string;metadata?:ReactNode}){return <section className={context?'operational-summary':'summary-section'}>{title&&<div className="overview-heading"><h2>{title}</h2>{metadata&&<span>{metadata}</span>}</div>}{context&&<p className="summary-context">{context} List filters do not change these summaries.</p>}<div className={'summaries'+(context?' operational-cards':'')}>{rows.map(r=>{const content=<><h2>{r.label}</h2><strong>{r.value}</strong><p>{r.note}</p>{r.href&&<span className="summary-action">{r.action||'View records'} <span aria-hidden="true">&rarr;</span></span>}</>;return r.href?<Link className={'panel summary '+(r.emphasis||'')} to={r.href} key={r.label}>{content}</Link>:<article className="panel summary" key={r.label}>{content}</article>})}</div></section>}

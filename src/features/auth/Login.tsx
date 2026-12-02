@@ -43,7 +43,7 @@ export default function Login(){
         <header className="login-form-heading">
           <p className="login-eyebrow">{db.demoMode?'Security Operations Demo':'Security Personnel Portal'}</p>
           <h1 id="login-title">Welcome back</h1>
-          {db.demoMode&&<p className="login-intro">Choose a demo account to sign in without credentials.</p>}
+          {db.demoMode&&<p className="login-intro">Choose a demo account to sign in without credentials. Prototype changes stay in this session and reset when the page reloads.</p>}
         </header>
         {db.demoMode?<div className="login-demo-actions" aria-busy={busy}>
           {db.demoRoles.map(role=>

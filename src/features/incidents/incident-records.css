@@ -1,0 +1,4 @@
+﻿.incident-records .record-toolbar input[type=date]{min-height:40px;max-width:100%}
+.incident-description{display:flex;align-items:flex-start;gap:6px;min-width:12rem;max-width:30rem}
+.incident-description>span:first-child,.incident-records .mobile-record h3{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.incident-attachment{display:inline-flex;flex:none;color:var(--text-muted)}

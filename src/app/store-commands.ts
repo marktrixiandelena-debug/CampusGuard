@@ -1,5 +1,5 @@
 import { locations, personnelDesignations, personnelResponsibilities } from '../data/data.ts'
-import type { Activity, ActivityTarget, Assignment, Incident, Item, OperationalAttribution, Person, Visit } from '../data/data.ts'
+import type { Activity, ActivityTarget, Assignment, Incident, Item, OperationalAttribution, Person, StoredIncident, Visit } from '../data/data.ts'
 import { authReducer, canDeactivatePersonnel, canUseGate, hasPermission, resolveSession } from '../features/auth/auth-data.ts'
 import type { AccountChange, AuthState, MockAccount, PinChange, SessionUser, UserRole } from '../features/auth/auth-data.ts'
 import { campusDateTime, exactReturningProfiles, visitorName, visitorReducer } from '../features/visitors/visitor-data.ts'
@@ -16,12 +16,12 @@ import { itemDocumentPrefill, itemDocumentTemplate, ordinaryItemDocumentId, reco
 import type { ItemDocument, NewItemDocument } from '../features/lost-found/item-documents.ts'
 import { buildItemRecord } from '../features/lost-found/item-intake.ts'
 import type { ItemIntake } from '../features/lost-found/item-intake.ts'
-import { situationStatuses, validIncidentFacts } from '../features/incidents/incident-data.ts'
+import { normalizeIncident, validIncidentFacts } from '../features/incidents/incident-data.ts'
 import { changeFormalReport } from '../features/incidents/incident-workflow.ts'
 import type { CaseChange, CaseEntry, IncidentCase, IncidentCases } from '../features/incidents/incident-workflow.ts'
 
 type SeedRecords={
-  people:Person[];incidents:Incident[];assignments:Assignment[];items:Item[];accounts:MockAccount[];
+  people:Person[];incidents:StoredIncident[];incidentCases?:IncidentCases;assignments:Assignment[];items:Item[];accounts:MockAccount[];
   activities:Activity[];visitorProfiles:VisitorProfile[];visits:Visit[];demoMode:boolean;weeklyDrafts?:StoredWeeklyDraft[];posts?:CampusPost[];dutyPostLinks?:DutyPostLinks;mapPhoto?:string
 }
 
@@ -29,7 +29,7 @@ export function initialStoreState(records:SeedRecords){
   const auth:AuthState={accounts:records.accounts,sessionId:null,sessionKey:null,result:null,activities:[],demoMode:records.demoMode}
   const visitor:VisitorState={profiles:records.visitorProfiles,visits:records.visits,result:null}
   return {
-    auth,visitor,people:records.people,incidents:records.incidents,incidentCases:{} as IncidentCases,assignments:records.assignments,items:records.items,
+    auth,visitor,people:records.people,incidents:records.incidents.map(normalizeIncident),incidentCases:records.incidentCases??{},assignments:records.assignments,items:records.items,
     itemDocuments:[] as ItemDocument[],weeklyDrafts:(records.weeklyDrafts??[]).map(migrateWeeklyDraft),reassignments:[] as Reassignment[],
     activities:records.activities,rosterStates:{} as Record<string,string>,
     posts:records.posts??locations.map<CampusPost>((name,i)=>({id:`post-${i+1}`,name,legacyName:name})),
@@ -45,7 +45,7 @@ export const editableProfileKeys=Object.keys(profileFields) as (keyof PersonnelP
 
 type PersonnelChange=
   |{kind:'register';profile:PersonnelProfile;status:'Active'|'Inactive';photo?:string}
-  |{kind:'edit';id:string;profile:PersonnelProfile}
+  |{kind:'edit';id:string;profile:PersonnelProfile;photoUpdate?:{photo?:string}}
   |{kind:'status';id:string;status:'Active'|'Inactive'}
   |{kind:'photo';id:string;photo?:string}
 
@@ -145,13 +145,16 @@ export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState
     if(!current)return
     if(change.kind==='edit'){
       const profile=validProfile(state.people,change.profile,current.id)
-      if(!profile)return
+      if(!profile||(change.photoUpdate&&!validPhoto(change.photoUpdate.photo)))return
       const changed=editableProfileKeys.filter(key=>profile[key]!==current[key])
-      if(!changed.length)return current
-      const person={...current,...profile}
-      const event=changed.length===1&&changed[0]==='designation'?'Personnel designation changed':
+      const photoChanged=!!change.photoUpdate&&change.photoUpdate.photo!==current.photo
+      if(!changed.length&&!photoChanged)return current
+      const person={...current,...profile,...(photoChanged?{photo:change.photoUpdate?.photo}:{})}
+      const event=!changed.length?'Personnel photo updated':
+        changed.length===1&&changed[0]==='designation'?'Personnel designation changed':
         changed.length===1&&changed[0]==='organizationalResponsibility'?'Organizational responsibility changed':'Personnel profile updated'
       const fields=changed.map(key=>key==='uncId'?`UNC ID Number changed from ${current.uncId} to ${person.uncId}`:profileFields[key])
+      if(photoChanged)fields.push('Personnel photo')
       commit(addActivity({...state,people:state.people.map(row=>row.id===current.id?person:row)},actor,event,`${person.uncId} · ${fields.join(', ')}`))
       return person
     }
@@ -177,19 +180,19 @@ export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState
   function appendCaseEntry(record:IncidentCase|undefined,entry:CaseEntry):IncidentCase{
     return {...record,entries:[...(record?.entries??[]),entry]}
   }
-  function saveIncident(fields:Omit<Incident,'id'|'reportStatus'|'initialSubmission'|'photo'>,existingId:string){
+  function saveIncident(fields:Omit<Incident,'id'|'status'|'reportStatus'|'initialSubmission'|'photo'|'legacyStatus'>,existingId:string){
     const state=read(),actor=sessionFor(state)
     if(!actor||!hasPermission(actor,'incidents.review'))return false
     const existing=state.incidents.find(row=>row.id===existingId)
-    if(!existing||!validIncidentFacts(fields,existing.type)||!situationStatuses.includes(fields.status)||
+    if(!existing||!validIncidentFacts(fields,existing.type)||
       (fields.personnel&&fields.personnel!==existing?.personnel&&!state.people.some(person=>person.id===fields.personnel&&person.status==='Active')))return false
     const id=existing.id
-    const {type,date,time,location,personnel,reporter,status,people,description,observations,actions,evidence}=fields
-    const record={...existing,id,type,date,time,location,personnel,reporter,status,people,description,observations,actions,evidence,reportStatus:existing?.reportStatus??'Draft'}
+    const {type,date,time,location,personnel,reporter,people,description,observations,actions,evidence}=fields
+    const record={...existing,type,date,time,location,personnel,reporter,people,description,observations,actions,evidence}
     let incidentCases=state.incidentCases
     if(existing){
       const changes=[]
-      if(status!==existing.status)changes.push(`Situation changed from ${existing.status} to ${status}`)
+      if(type!==existing.type)changes.push(`Classification changed from ${existing.type||'Uncategorized'} to ${type||'Uncategorized'}`)
       if(personnel!==existing.personnel)changes.push('Responder changed to '+(state.people.find(row=>row.id===personnel)?.name??'Unassigned'))
       if((['type','date','time','location','reporter','people','description','observations','actions','evidence'] as const)
         .some(key=>existing[key]!==record[key]))changes.push('Case details updated')
@@ -239,6 +242,14 @@ export function createStoreCommands(read:()=>StoreState,commit:(state:StoreState
       return save({...record,report:result})
     }
     if(!hasPermission(actor,'incidents.review'))return 'Only the Head can manage this case.'
+    if(change.kind==='resolve'||change.kind==='reopen'){
+      const status=change.kind==='resolve'?'Resolved':'Open'
+      if(incident.status===status)return 'This incident is already '+status.toLowerCase()+'.'
+      const kind=change.kind==='resolve'?'Incident resolved':'Incident reopened'
+      commit({...state,incidents:state.incidents.map(row=>row.id===incident.id?{...row,status}:row),
+        incidentCases:{...state.incidentCases,[incident.id]:appendCaseEntry(record,{...stamp,kind,from:incident.status,to:status})}})
+      return null
+    }
     if(change.kind==='note'){
       const text=typeof change.text==='string'?change.text.trim():''
       if(!text)return 'Enter a follow-up note.'

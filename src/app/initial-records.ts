@@ -10,8 +10,8 @@ const head=bootstrapHead(demoMode
   :{name:import.meta.env.VITE_CAMPUSGUARD_HEAD_NAME,uncId:import.meta.env.VITE_CAMPUSGUARD_HEAD_UNC_ID,password:import.meta.env.VITE_CAMPUSGUARD_HEAD_PASSWORD})
 
 const demoStaff=[
-  {role:'Detachment Officer',personId:'PERSON-DEMO-OFFICER',name:'Demo Detachment Officer',uncId:'00-00991',position:'Senior Security Personnel',credential:'FictionalDemoOfficer!'},
-  {role:'Security Guard',personId:'PERSON-DEMO-GUARD',name:'Demo Security Guard',uncId:'00-00992',position:'Security Guard',credential:'098765'},
+  {role:'Detachment Officer',personId:'PERSON-DEMO-OFFICER',name:'Ramon Villareal',uncId:'00-00991',position:'Senior Security Personnel',credential:'FictionalDemoOfficer!'},
+  {role:'Security Guard',personId:'PERSON-DEMO-GUARD',name:'Paolo Mendoza',uncId:'00-00992',position:'Security Guard',credential:'098765'},
 ] as const
 const demoGuard=demoStaff[1]
 

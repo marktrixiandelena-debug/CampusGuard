@@ -29,6 +29,7 @@ export function operationalPeriod(records:{visits:Visit[];incidents:Incident[];i
   return {visits,incidents,items,coverage:dutyPeriodSummary(duties),
     vehicleEntries:visits.filter(row=>row.vehicle&&row.vehicle!=='No').length,
     openIncidents:incidents.filter(row=>row.status==='Open').length,
+    resolvedIncidents:incidents.filter(row=>row.status==='Resolved').length,
     possibleMatches:items.filter(row=>itemMatchState(records.items,row)==='Possible Match').length,
     returnedItems:items.filter(row=>row.status==='Returned').length}
 }

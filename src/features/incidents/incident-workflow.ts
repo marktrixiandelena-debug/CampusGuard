@@ -1,29 +1,34 @@
-import type { Incident, InitialIncidentFacts, OperationalAttribution } from '../../data/data.ts'
+import type { Incident, IncidentStatus, InitialIncidentFacts, OperationalAttribution } from '../../data/data.ts'
 import { hasPermission } from '../auth/auth-data.ts'
 import type { SessionUser } from '../auth/auth-data.ts'
+import { isReportDate } from '../reporting/reporting.ts'
 
 export type IncidentSource = {
   kind:'Guard submission'|'Initial submission'|'Case record'; facts:InitialIncidentFacts; reporter:string; submittedAt?:string; duty?:OperationalAttribution['duty']
 }
 export type ReportFields = {description:string;observations:string;actions:string;evidence:string}
 export type ReportStatus = 'Draft'|'Submitted'|'Returned for Revision'|'Finalized'
-export type ReportSnapshot = {id:string;incidentId:string;source:IncidentSource;fields:ReportFields}
 type Stamp = {id:string;at:string;actor:Pick<SessionUser,'accountId'|'personId'|'name'>}
+export type ReportDocument = {title:string;date:string;subject:string;narrativeHtml:string}
+export type ReportSnapshot = {id:string;incidentId:string;source:IncidentSource;fields:ReportFields;
+  document?:ReportDocument;preparedBy?:Stamp['actor'];createdAt?:string;updatedAt?:string}
 type ReportEvent = Stamp & ({kind:'Submitted'|'Finalized';snapshot:ReportSnapshot}|{kind:'Returned for Revision';reason:string})
 export type FormalReport = ReportSnapshot & {status:ReportStatus;revision:number;history:readonly ReportEvent[]}
 export type CaseEntry = Stamp & (
   {kind:'Follow-up';text:string;shared:boolean} |
   {kind:'Guard supplement';text:string;photo?:string} |
   {kind:'Case updated'|'Preparer assigned';text:string} |
+  {kind:'Incident resolved'|'Incident reopened';from:IncidentStatus;to:IncidentStatus} |
   {kind:'Referral';office:string;reason:string;handoffAt:string;reportEventId?:string})
 export type IncidentCase = {entries:readonly CaseEntry[]; preparer?:Stamp['actor']; report?:FormalReport}
 export type IncidentCases = Partial<Record<string,IncidentCase>>
 export type CaseChange = {incidentId:string} & (
   {kind:'note';text:string;shared:boolean} |
+  {kind:'resolve'|'reopen'} |
   {kind:'supplement';text:string;photo?:string} |
   {kind:'assign';accountId:string} |
   {kind:'refer';office:string;reason:string;handoffAt:string;linkReport:boolean} |
-  {kind:'save'|'submit';revision:number;fields:ReportFields} |
+  {kind:'save'|'submit';revision:number;fields:ReportFields;document?:ReportDocument} |
   {kind:'return';revision:number;reason:string} |
   {kind:'finalize';revision:number})
 
@@ -45,6 +50,10 @@ export function incidentReportLabel(incident:Incident,record?:IncidentCase){
   return record?.report||status==='Not prepared'?status:'Legacy '+status
 }
 
+export const incidentReportPath=(id:string)=>'/incident-reports/'+encodeURIComponent(id)
+export const reportAction=(status?:ReportStatus)=>!status?'Write Formal Report':
+  status==='Draft'||status==='Returned for Revision'?'Continue Editing':'Open Formal Report'
+
 export function mayPrepareIncident(actor:SessionUser|null,record?:IncidentCase){
   return hasPermission(actor,'incidents.prepareFormalReport')&&(hasPermission(actor,'incidents.review')||
     (!!actor&&record?.preparer?.accountId===actor.accountId&&record.preparer.personId===actor.personId&&record.report?.status!=='Finalized'))
@@ -56,6 +65,7 @@ export function reportPacket(actor:SessionUser|null,incident:Incident,record?:In
   const source=report?.source??incidentSource(incident)
   const last=report?.history.at(-1)
   return {id:incident.id,source,status:report?.status,revision:report?.revision??0,fields:report?.fields??reportFields(source.facts),
+    reference:report?.id,document:report?.document,preparedBy:report?.preparedBy,createdAt:report?.createdAt,updatedAt:report?.updatedAt,
     sharedNotes:record?.entries.flatMap(entry=>entry.kind==='Follow-up'&&entry.shared?
       [{id:entry.id,at:entry.at,text:entry.text,by:entry.actor.name}]:[])??[],
     returnReason:last?.kind==='Returned for Revision'?last.reason:undefined}
@@ -75,7 +85,16 @@ export function changeFormalReport(record:IncidentCase,incident:Incident,change:
     const values=[description,observations,actions,evidence]
     if(values.some(value=>typeof value!=='string')||(change.kind==='submit'&&!description.trim()))return 'Enter an incident narrative before submitting.'
     const fields={description:description.trim(),observations:observations.trim(),actions:actions.trim(),evidence:evidence.trim()}
-    const snapshot:ReportSnapshot={id:existing?.id??stamp.id,incidentId:incident.id,source:existing?.source??incidentSource(incident),fields}
+    let document:ReportDocument|undefined
+    if(change.document!==undefined||existing?.document){
+      const incoming=change.document
+      if(!incoming||typeof incoming.title!=='string'||!incoming.title.trim()||incoming.title.length>120||
+        typeof incoming.date!=='string'||!isReportDate(incoming.date)||typeof incoming.subject!=='string'||incoming.subject.length>200||
+        typeof incoming.narrativeHtml!=='string'||incoming.narrativeHtml.length>500_000)return 'Check the document title, date, subject, and narrative length.'
+      document={title:incoming.title.trim(),date:incoming.date,subject:incoming.subject,narrativeHtml:incoming.narrativeHtml}
+    }
+    const snapshot:ReportSnapshot={id:existing?.id??stamp.id,incidentId:incident.id,source:existing?.source??incidentSource(incident),fields,
+      document,preparedBy:existing?.preparedBy??stamp.actor,createdAt:existing?.createdAt??stamp.at,updatedAt:stamp.at}
     const history=existing?.history??[]
     return {...snapshot,revision,status:change.kind==='submit'?'Submitted':existing?.status??'Draft',
       history:change.kind==='submit'?[...history,{...stamp,kind:'Submitted',snapshot:structuredClone(snapshot)}]:history}

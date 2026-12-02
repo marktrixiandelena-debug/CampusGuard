@@ -1,20 +1,21 @@
-.personnel-directory .panel-title{padding:16px 20px 0}
-.personnel-directory .directory-filters{padding:12px 20px 16px;gap:10px}
-.personnel-directory .search-box{flex:1 1 280px;max-width:420px}
+.personnel-directory .panel-title{padding:14px 16px 0;gap:8px;flex-wrap:wrap}
+.personnel-directory .directory-filters{padding:12px 16px;gap:8px}
+.personnel-directory .search-box{flex:1 1 280px;max-width:none;min-width:0}
 .personnel-directory .search-box input{padding:10px 0}
-.personnel-directory select{padding:9px 12px}
-.personnel-directory .segments{margin-left:auto}
-.personnel-directory .segments button{padding:9px 14px}
+.personnel-directory select{padding:9px 12px;min-height:44px}
 .personnel-directory .directory-reset{padding:10px 4px;text-decoration:underline;text-underline-offset:3px}
 .personnel-directory .directory-table{width:100%;table-layout:fixed;font-size:14px;white-space:normal}
-.directory-table th{padding:11px 20px;font-size:12px;letter-spacing:.2px}
-.directory-table td{padding:12px 20px;line-height:1.5;overflow-wrap:anywhere;border-bottom:1px solid #e8edf3}
+.directory-table th{padding:9px 14px;font-size:12px;letter-spacing:.2px}
+.directory-table td{padding:8px 14px;line-height:1.5;overflow-wrap:anywhere;border-bottom:1px solid #e8edf3}
 .directory-table tbody tr:has(:focus-visible){background:var(--hover-bg)}@media(hover:hover) and (pointer:fine){.directory-table tbody tr:hover{background:var(--hover-bg)}}
-.directory-table th:last-child,.directory-table td:last-child{text-align:right}
+.directory-table th:last-child,.directory-table td:last-child{text-align:left}
 .directory-person{display:flex;align-items:center;gap:10px}
 .directory-person>div{min-width:0}
 .directory-avatar{display:grid;place-items:center;flex-shrink:0;width:32px;height:32px;border-radius:50%;background:#eaf0f7;color:var(--navy-soft);font-size:11px;font-weight:600;overflow:hidden}
 .directory-avatar img{width:100%;height:100%;object-fit:cover}
+.directory-entry-avatar{position:relative}
+.directory-entry-avatar img{position:absolute;inset:0}
+.personnel-directory .mobile-record-badges{align-items:center}
 .personnel-profile-identity{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
 .personnel-profile-identity>.directory-avatar{width:104px;height:104px;font-size:28px;border-radius:var(--radius-panel)}
 .personnel-profile-identity>.directory-avatar img{object-position:center top}
@@ -65,22 +66,10 @@ dialog .personnel-assignment-line{display:flex;align-items:flex-start;gap:9px;ma
   .directory-table .status-badge{white-space:normal}
 }
 .directory-view span{margin-left:4px}@media(hover:hover) and (pointer:fine){
-.directory-name:hover,.directory-view:hover{text-decoration:underline;text-underline-offset:3px}}
+.directory-view:hover{text-decoration:underline;text-underline-offset:3px}}
 .personnel-directory .table-scroll:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .personnel-directory .empty{padding:32px 20px;text-align:center}
 .personnel-directory .empty p{margin-top:6px;font-size:12px;color:var(--text-muted)}
-.directory-empty{grid-column:1/-1}
-.personnel-directory .item-grid{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;gap:14px;padding:14px}
-.personnel-directory .personnel-card{display:flex;min-width:0;flex-direction:column}
-.personnel-directory .personnel-card .item-photo{position:relative;width:100%;height:auto;aspect-ratio:1 / 1;flex:none;overflow:hidden;background:var(--surface-subtle)}
-.personnel-directory .personnel-card .item-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center top}
-.personnel-directory .personnel-card .item-info{display:flex;flex:1;flex-direction:column;align-items:flex-start;gap:0;padding:14px 16px 16px}
-.personnel-directory .personnel-card .module-heading{width:100%;align-items:flex-start}
-.personnel-directory .personnel-card .module-heading h3{min-width:0;overflow-wrap:anywhere;font-size:14px;line-height:1.4}
-.personnel-directory .personnel-card .item-info p{margin-top:6px;line-height:1.45}
-.personnel-directory .personnel-card .item-info .muted{margin-top:4px;font-size:11px}
-.personnel-directory .personnel-card .outline{margin-top:14px;padding:7px 12px;font-size:11px}
-@media(min-width:640px) and (max-width:1279px){.personnel-directory .item-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:639px){
   .personnel-directory .panel-title{padding:14px 14px 0;gap:8px}
   .tabs.personnel-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:6px;overflow:visible}
@@ -88,10 +77,7 @@ dialog .personnel-assignment-line{display:flex;align-items:flex-start;gap:9px;ma
   .personnel-directory .directory-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 14px;gap:10px;align-items:stretch}
   .personnel-directory .search-box{grid-column:1 / -1;min-width:0;max-width:none;width:100%}
   .personnel-directory .directory-filters>select{width:100%;min-width:0;min-height:44px}
-  .personnel-directory .segments{grid-column:1 / -1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;margin-left:0}
-  .personnel-directory .segments button{padding:9px 12px;min-width:0;min-height:44px}
   .personnel-directory .directory-reset{grid-column:1 / -1;justify-self:start;min-height:44px}
-  .personnel-directory .item-grid{grid-template-columns:1fr;gap:12px;padding:12px}
 }
 
 

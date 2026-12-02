@@ -12,8 +12,8 @@ import { shiftReportDate } from '../reporting/reporting'
 import './guard-workspace.css'
 
 const pageTitles:Record<string,string>={
-  '/my-duty':'My Duty','/my-activity':'Activity','/my-account':'Account','/my-incidents':'My Reports',
-  '/incident-reports':'Prepare Reports','/help':'Help & Guide','/visitors':'Visitors Inside',
+  '/my-duty':'My Duty','/my-activity':'Activity','/my-account':'Account','/my-incidents':'My Incidents',
+  '/help':'Help & Guide','/visitors':'Visitors Inside',
 }
 
 export function GuardShell(){
@@ -47,31 +47,79 @@ export function GuardShell(){
 }
 
 export default function GuardDashboard(){
-  const {currentUser,currentDuty,visits}=useDemo(),location=useLocation()
-  const {date}=useCampusMinute()
+  const {currentUser,currentDuty,visits,getEffectiveDuties}=useDemo(),location=useLocation()
+  const {date,at:campusNow}=useCampusMinute()
   const gate=currentUser?.gates[0]??''
   const canRegister=canUseGate(currentUser,gate)
   const canCheckout=canUseGate(currentUser,gate,'visitors.checkOut')
+  const hasGateAccess=canRegister||canCheckout
   const fromHome={guardFrom:true}
   if(location.hash==='#my-duties')return <Navigate to="/my-duty" replace/>
+  const nextDuty=!currentDuty?getEffectiveDuties(date,'9999-12-31',{limit:12}).find(row=>row.startAt>campusNow):undefined
+  const nextDate=nextDuty?campusDateTime(new Date(nextDuty.startAt)).date:''
+  const insideCount=hasGateAccess?visits.filter(canCheckOut).length:0
+  const entriesToday=hasGateAccess?visits.filter(visit=>visit.outcome==='Entered'&&visit.date===date).length:0
+  const dutyState=currentDuty?(hasGateAccess?'gate':'other'):'none'
+
   return <section className="guard-dashboard">
-    <h1>Home</h1>
-    <p className="muted">{new Intl.DateTimeFormat('en-US',{weekday:'long',month:'long',day:'numeric',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z'))}</p>
-    <section className="guard-assignment">
-      <h2>Current Assignment</h2>
-      {currentDuty?<><strong>{currentDuty.duty.name}</strong><p>{effectiveDutyTour(currentDuty)}</p><small>? Scheduled duty</small></>:<p>No current assignment</p>}
+    <div className="guard-dashboard-heading">
+      <h1>Home</h1>
+      <p className="muted">{new Intl.DateTimeFormat('en-US',{weekday:'long',month:'long',day:'numeric',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z'))}</p>
+    </div>
+
+    <section className="guard-assignment" data-duty-state={dutyState} aria-label="Current assignment">
+      <div className="guard-assignment-header">
+        <h2>Current Assignment</h2>
+        {dutyState==='gate'&&<span className="guard-duty-pill guard-duty-pill-gate">Gate Duty</span>}
+        {dutyState==='other'&&<span className="guard-duty-pill">Scheduled Duty</span>}
+      </div>
+      {dutyState==='gate'&&currentDuty&&<>
+        <strong>{gate}</strong>
+        {currentDuty.duty.name!==gate&&<p className="guard-assignment-detail">{currentDuty.duty.name}</p>}
+        <p className="guard-shift-time">{effectiveDutyTour(currentDuty)}{currentDuty.date!==currentDuty.endDate&&' · Overnight'}</p>
+        {currentDuty.reassignment&&<small>Temporary reassignment</small>}
+        <small>Visitor management available · Attendance unverified</small>
+        <dl className="guard-gate-metrics">
+          <div><dt>Visitors Inside</dt><dd>{insideCount}</dd></div>
+          <div><dt>Entries Today</dt><dd>{entriesToday}</dd></div>
+        </dl>
+      </>}
+      {dutyState==='other'&&currentDuty&&<>
+        <strong>{currentDuty.duty.name}</strong>
+        {currentDuty.duty.description&&currentDuty.duty.description!==currentDuty.duty.name&&<p className="guard-assignment-detail">{currentDuty.duty.description}</p>}
+        <p className="guard-shift-time">{effectiveDutyTour(currentDuty)}{currentDuty.date!==currentDuty.endDate&&' · Overnight'}</p>
+        {currentDuty.reassignment&&<small>Temporary reassignment</small>}
+        <small>Scheduled duty · Attendance unverified</small>
+      </>}
+      {dutyState==='none'&&<>
+        <p className="guard-empty-duty">No current scheduled duty.</p>
+        {nextDuty?<div className="guard-next-duty">
+          <span>Next scheduled duty</span>
+          <strong>{nextDuty.duty.name}</strong>
+          <p>{dateLabel(nextDate)} · {effectiveDutyTour(nextDuty)}{nextDuty.reassignment?' · Temporary reassignment':''}</p>
+        </div>:<small>No upcoming scheduled duties.</small>}
+      </>}
     </section>
-    {(canRegister||canCheckout)&&<section className="guard-home-actions">
+
+    <Link className="primary guard-primary-action" to="/my-incidents?action=new" state={fromHome}>
+      <ClipboardPenLine size={18} aria-hidden="true"/>Report Incident
+    </Link>
+
+    {hasGateAccess&&<section className="guard-home-actions" aria-label="Visitor access">
       <h2>Visitor Access</h2>
-      {canRegister&&<Link className="primary" to="/visitors?action=new" state={fromHome}><UserRoundPlus size={17} aria-hidden="true"/>Register Visitor</Link>}
-      {canCheckout&&<><Link className="outline" to="/visitors" state={fromHome}><LogOut size={17} aria-hidden="true"/>Check Out Visitor</Link>
-        <Link className="guard-count" to="/visitors" state={fromHome}>Visitors Inside <span>{visits.filter(canCheckOut).length}<ChevronRight size={16}/></span></Link></>}
+      <div className="guard-visitor-buttons">
+        {canRegister&&<Link className="outline" to="/visitors?action=new" state={fromHome}><UserRoundPlus size={17} aria-hidden="true"/>Register Visitor</Link>}
+        {canCheckout&&<Link className="outline guard-checkout-link" to="/visitors" state={fromHome}>
+          <LogOut size={17} aria-hidden="true"/>Visitor Checkout
+          {insideCount>0&&<span className="guard-inside-badge">{insideCount}</span>}
+        </Link>}
+      </div>
     </section>}
-    <section className="guard-home-actions">
-      <h2>Incident Reporting</h2>
-      <Link className="outline" to="/my-incidents?action=new" state={fromHome}><ClipboardPenLine size={17} aria-hidden="true"/>Report Incident</Link>
-      <Link to="/my-incidents" state={fromHome}>View My Reports</Link>
-    </section>
+
+    <nav className="guard-supporting-nav" aria-label="Guard workspace navigation">
+      <Link to="/my-incidents" state={fromHome}><ClipboardPenLine size={17} aria-hidden="true"/>My Incidents<ChevronRight size={16} aria-hidden="true"/></Link>
+      <Link to="/my-duty" state={fromHome}><CalendarDays size={17} aria-hidden="true"/>My Duty<ChevronRight size={16} aria-hidden="true"/></Link>
+    </nav>
   </section>
 }
 
@@ -132,7 +180,7 @@ export function GuardAccount(){
   const profile=people.find(person=>person.id===currentUser?.personId)
   useEffect(()=>{if(result&&!result.ok)form.current?.querySelector<HTMLInputElement>('[aria-invalid=true]')?.focus()},[result])
   return <>
-    {profile&&<div className="guard-profile"><UserRound size={24} aria-hidden="true"/><strong>{profile.name}</strong><span>{profile.uncId}</span></div>}
+    {profile&&<div className="guard-profile"><UserRound size={24} aria-hidden="true"/><strong>{profile.name}</strong><span>{profile.uncId}{profile.position?` · ${profile.position}`:''}</span></div>}
     <div className="guard-menu">
       <Link to="/my-duty" state={{guardFrom:true}}><CalendarDays size={17}/>My Duty<ChevronRight size={16}/></Link>
       <Link to="/my-activity" state={{guardFrom:true}}><Activity size={17}/>Activity<ChevronRight size={16}/></Link>

@@ -1,12 +1,16 @@
 import { dateLabel } from '../../data/data.ts'
 import { campusDateTime, recordedInstant } from '../visitors/visitor-data.ts'
-import type { Incident, InitialIncidentFacts } from '../../data/data.ts'
+import type { Incident, InitialIncidentFacts, StoredIncident } from '../../data/data.ts'
 import { isReportDate } from '../reporting/reporting.ts'
 import { hasPermission } from '../auth/auth-data.ts'
 import type { SessionUser } from '../auth/auth-data.ts'
 
 export const incidentTypes=['Disturbance','Protection-Related','Suspected Theft','Unauthorized Access','Parking-Related','Bullying']
-export const situationStatuses=['Open','Being Monitored','Resolved']
+export const situationStatuses=['Open','Resolved'] as const
+
+export function normalizeIncident({status,...record}:StoredIncident):Incident{
+  return status==='Being Monitored'?{...record,status:'Open',legacyStatus:status}:{...record,status}
+}
 
 export function readIncidentFacts(data:FormData):InitialIncidentFacts{
   const value=(name:string)=>String(data.get(name)??'').trim()
@@ -29,9 +33,9 @@ export function incidentReportingClock(incident:Incident){
   return Number.isFinite(at)?campusDateTime(new Date(at)):{date:'',time:''}
 }
 
-export function incidentReportingKey(incident:Incident){
-  const {date,time}=incidentReportingClock(incident)
-  return date+'T'+time
+export function incidentSubmissionClock(incident:Incident){
+  const at=recordedInstant(incident.initialSubmission?.submittedAt)
+  return Number.isFinite(at)?{at,...campusDateTime(new Date(at))}:undefined
 }
 
 export function ownIncidentReports(actor:SessionUser|null,incidents:readonly Incident[]){

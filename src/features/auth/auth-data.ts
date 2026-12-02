@@ -38,7 +38,8 @@ const permissions:Record<UserRole,readonly Permission[]>={
 export function hasPermission(user:Pick<SessionUser,'role'|'prepareFormalReport'>|null,permission:Permission){
   if(!user)return false
   if(!Object.hasOwn(permissions,user.role))return false
-  return permissions[user.role].includes(permission)||(permission==='incidents.prepareFormalReport'&&user.prepareFormalReport===true)
+  return permissions[user.role].includes(permission)||
+    (permission==='incidents.prepareFormalReport'&&user.role==='Detachment Officer'&&user.prepareFormalReport===true)
 }
 
 export function accountName(account:AccountSummary|undefined,people:Person[]){
@@ -70,7 +71,8 @@ export function canAccessPath(user:SessionUser|null,path:string){
   const key=path.replace(/\/+$/,'')||'/'
   if(key==='/visitors'&&hasPermission(user,'visitors.monitor'))return true
   if(key==='/visitors'&&user?.role==='Security Guard')return user.gates.some(gate=>canUseGate(user,gate))
-  const permission=routePermissions[key]??(/^\/personnel\/duty-schedule\/draft\/[^/]+$/.test(key)?'schedule.draft.read':undefined)
+  const permission=routePermissions[key]??(/^\/incident-reports\/[^/]+$/.test(key)?'incidents.prepareFormalReport':
+    /^\/personnel\/duty-schedule\/draft\/[^/]+$/.test(key)?'schedule.draft.read':undefined)
   return !!permission&&hasPermission(user,permission)
 }
 
@@ -179,6 +181,8 @@ export function authReducer(state:AuthState,action:AuthAction):AuthState{
   }
   const account=state.accounts.find(row=>row.id===change.accountId)
   if(!account){errors.form='Select an existing account.';return fail()}
+  if(change.kind==='formalReport'&&change.granted&&account.role!=='Detachment Officer')
+    errors.form='Formal report preparation can be granted to Detachment Officers.'
   if(change.kind==='enabled'){
     if(account.role==='Security Head')errors.form='The bootstrap Head account must remain enabled.'
     else if(change.enabled&&!action.people.some(person=>person.id===account.personId&&person.status==='Active'))

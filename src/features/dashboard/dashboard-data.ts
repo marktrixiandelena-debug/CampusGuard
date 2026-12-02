@@ -17,7 +17,7 @@ export function dashboardHref(path:string,params:Record<string,string>={}){
   return `${path}?${new URLSearchParams({from:'dashboard',...params})}`
 }
 export function matchesIncidentStatus(incident:Incident,status:string){
-  return status==='All'||(status==='Unresolved'?['Open','Being Monitored'].includes(incident.status):incident.status===status)
+  return status==='All'||incident.status===status
 }
 export function matchesItemStatus(item:Item,status:string){
   return status==='All'||(status==='Awaiting Return'?item.status==='In Custody':item.status===status)
@@ -25,10 +25,8 @@ export function matchesItemStatus(item:Item,status:string){
 export function getDashboardSummary(db:DashboardRecords,visitorDate=TODAY){
   return {
     visitors:admittedVisits(db.visits,visitorDate,visitorDate).length,
-    unresolved:db.incidents.filter(i=>matchesIncidentStatus(i,'Unresolved')).length,
     awaitingReturn:db.items.filter(i=>matchesItemStatus(i,'Awaiting Return')).length,
     open:db.incidents.filter(i=>i.status==='Open').length,
-    monitored:db.incidents.filter(i=>i.status==='Being Monitored').length,
     lostUnresolved:db.items.filter(i=>i.status==='Unresolved').length,
     possibleMatch:db.items.filter(i=>itemMatchState(db.items,i)==='Possible Match').length,
   }
@@ -45,7 +43,8 @@ export const visitorPresets:Record<string,Partial<typeof visitorFilterDefaults>>
 }
 export const incidentFilterDefaults={search:'',status:'All',type:'All Types',report:'All Report Statuses',sort:'Newest First'}
 export const incidentPresets:Record<string,Partial<typeof incidentFilterDefaults>>={
-  unresolved:{status:'Unresolved'},open:{status:'Open'},monitoring:{status:'Being Monitored'},all:{status:'All'},
+  open:{status:'Open'},resolved:{status:'Resolved'},all:{status:'All'},
+  unresolved:{status:'Open'},monitoring:{status:'Open'},
 }
 export const itemFilterDefaults={search:'',type:'All',status:'All',match:'All',period:'All',category:'All Categories',sort:'Newest First'}
 export const itemPresets:Record<string,Partial<typeof itemFilterDefaults>>={

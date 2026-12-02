@@ -8,7 +8,7 @@ export function inReportPeriod(date:string,period:string,anchor=TODAY,from=ancho
 }
 export const sources=['All Modules','Gate & Access','Security Incidents','Lost & Found','Security Personnel']
 
-export const analyticsPeriods=['Selected Day','Last 7 Days','Last 30 Days','Calendar Month','Calendar Year','Custom']
+export const analyticsPeriods=['Today','Last 7 Days','Last 30 Days','This Month','This Year','Custom']
 export type ReportRange={from:string;to:string}
 export type ReportBucket=ReportRange&{key:string;label:string;detail:string;hour?:number}
 export type ReportInterval='hour'|'day'|'week'|'month'
@@ -34,18 +34,18 @@ export function resolveAnalyticsRange(period:string,anchor:string,from=anchor):R
   if(!isReportDate(anchor))return null
   if(period==='Custom')return isReportDate(from)&&from<=anchor?{from,to:anchor}:null
   if(period==='Last 7 Days'||period==='Last 30 Days')return {from:shiftReportDate(anchor,period==='Last 7 Days'?-6:-29),to:anchor}
-  if(period==='Calendar Month'){
+  if(period==='This Month'||period==='Calendar Month'){
     const end=calendarDate(`${anchor.slice(0,7)}-01`)
     end.setUTCMonth(end.getUTCMonth()+1)
     end.setUTCDate(0)
     return {from:`${anchor.slice(0,7)}-01`,to:end.toISOString().slice(0,10)}
   }
-  if(period==='Calendar Year')return {from:`${anchor.slice(0,4)}-01-01`,to:`${anchor.slice(0,4)}-12-31`}
+  if(period==='This Year'||period==='Calendar Year')return {from:`${anchor.slice(0,4)}-01-01`,to:`${anchor.slice(0,4)}-12-31`}
   return {from:anchor,to:anchor}
 }
 export function reportInterval(range:ReportRange,period:string):ReportInterval{
-  if(period==='Selected Day')return 'hour'
-  if(period==='Calendar Year')return 'month'
+  if(period==='Today'||period==='Selected Day')return 'hour'
+  if(period==='This Year'||period==='Calendar Year')return 'month'
   const days=(calendarDate(range.to).getTime()-calendarDate(range.from).getTime())/dayMs+1
   return days<=31?'day':days<=180?'week':'month'
 }

@@ -4,8 +4,8 @@ import './record-filters.css'
 
 export type ActiveFilter = { key: string; label: string; remove: () => void }
 
-export function QuickFilters({label,options,value,change}:{label:string;options:string[];value:string;change:(value:string)=>void}){
-  return <div className="record-quick-filters" role="group" aria-label={label}>{options.map(option=><button type="button" key={option} aria-pressed={value===option} onClick={()=>change(option)}>{option}</button>)}</div>
+export function QuickFilters({label,options,counts,value,change}:{label:string;options:string[];counts?:number[];value:string;change:(value:string)=>void}){
+  return <div className="record-quick-filters" role="group" aria-label={label}>{options.map((option,index)=><button type="button" key={option} aria-pressed={value===option} onClick={()=>change(option)}>{option}{counts&&` (${counts[index]})`}</button>)}</div>
 }
 
 export function MoreFiltersButton({expanded,toggle,active,controls}:{expanded:boolean;toggle:()=>void;active:number;controls:string}){

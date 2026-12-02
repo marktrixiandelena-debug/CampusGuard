@@ -2,10 +2,9 @@ import { weeklySchedulePath } from '../personnel/WeeklyDutySchedule'
 import { useCampusMinute } from '../../shared/hooks/useCampusDate'
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { ArrowRight, CalendarDays, CheckCircle2, DoorOpen, FileText, PackagePlus, PackageSearch, ShieldAlert, UsersRound } from 'lucide-react'
-import { Badge, Segments, Tabs } from '../../shared/ui/ui'
+import { ArrowRight, CalendarDays, CheckCircle2, DoorOpen, PackagePlus, PackageSearch, ShieldAlert, UserRoundPlus, UsersRound } from 'lucide-react'
+import { Badge, Segments } from '../../shared/ui/ui'
 import { canAccessPath } from '../auth/auth-data'
-import { overviewTabs } from '../../app/navigation'
 import { useDemo } from '../../app/store'
 import { formatReportDate } from '../reporting/reporting'
 import { finalizedDutyCounts } from '../personnel/deployment'
@@ -21,34 +20,31 @@ export default function Dashboard(){
   const counts=getDashboardSummary(db,campusToday)
   const today=db.getEffectiveDuties(campusToday,campusToday)
   const onDuty=today.filter(row=>row.startAt<=now&&now<row.endAt)
-  const coverage={today:finalizedDutyCounts(today,db.people),now:finalizedDutyCounts(onDuty,db.people)}
+  const coverage=finalizedDutyCounts(onDuty,db.people)
   const drillTime=today.some(row=>row.reassignment)&&!seconds.endsWith(':00')?seconds:time
   const [logbook,setLogbook]=useState<Logbook>('incidents')
   const recent=recentLogbookEntries(db,logbook)
   const cards=[
-    {key:'visitors',label:'Visitor entries today',value:counts.visitors,note:`Admitted visits - ${formatReportDate(campusToday)} (Manila)`,action:'View visitor logbook',icon:DoorOpen,color:'blue',href:dashboardHref('/visitors',{view:'today-entries'})},
-    {key:'incidents',label:'Incidents to follow up',value:counts.unresolved,note:'Open or monitored · all dates',action:'Review incidents',icon:ShieldAlert,color:'red',href:dashboardHref('/incidents',{view:'unresolved'})},
-    {key:'items',label:'Found items to return',value:counts.awaitingReturn,note:'Awaiting return · all dates',action:'View found items',icon:PackageSearch,color:'amber',href:dashboardHref('/lost-found',{view:'awaiting-return'})},
-    {key:'guards',label:'Scheduled Today',value:coverage.today.staff,note:'Eligible personnel across today’s effective duty windows',action:'View duty schedules',icon:UsersRound,color:'teal',href:dashboardHref(weeklySchedulePath,{date:campusToday})},
-    {key:'on-duty',label:'Currently on Duty',value:coverage.now.staff,note:`Effective duty window at ${drillTime} · Attendance unverified`,action:'View current duty schedules',icon:UsersRound,color:'teal',href:dashboardHref(weeklySchedulePath,{date:campusToday,time:drillTime,...(today.some(row=>row.reassignment)?{at:new Date(now).toISOString()}:{})})},
+    {key:'visitors',label:'Visitor Entries Today',value:counts.visitors,note:`Admitted visits · ${formatReportDate(campusToday)} (Manila)`,action:'View visitor logbook',icon:DoorOpen,color:'blue',href:dashboardHref('/visitors',{view:'today-entries'})},
+    {key:'incidents',label:'Open Incidents',value:counts.open,note:'Unresolved cases · all dates',action:'Review incidents',icon:ShieldAlert,color:counts.open>0?'amber':'blue',href:dashboardHref('/incidents',{view:'open'})},
+    {key:'items',label:'Found Items Awaiting Return',value:counts.awaitingReturn,note:'Outstanding found items · all dates',action:'View found items',icon:PackageSearch,color:counts.awaitingReturn>0?'amber':'blue',href:dashboardHref('/lost-found',{view:'awaiting-return'})},
+    {key:'on-duty',label:'Guards Scheduled Now',value:coverage.staff,note:`Scheduled as of ${drillTime} · Attendance unverified`,action:'View duty schedule',icon:UsersRound,color:'teal',href:dashboardHref(weeklySchedulePath,{date:campusToday,time:drillTime,...(today.some(row=>row.reassignment)?{at:new Date(now).toISOString()}:{})})},
   ]
   const attention=[
-    {key:'open',label:'Open incidents',value:counts.open,description:'Review cases that still need a response.',tone:'red',href:dashboardHref('/incidents',{view:'open'})},
-    {key:'overdue',label:'Unresolved Lost reports',value:counts.lostUnresolved,description:'Check the item records and follow up.',tone:'amber',href:dashboardHref('/lost-found',{view:'unresolved-lost'})},
-    {key:'matches',label:'Item reports to review',value:counts.possibleMatch,description:'Check possible matches before confirming ownership.',tone:'blue',href:dashboardHref('/lost-found',{view:'possible-match'})},
-    {key:'monitoring',label:'Incidents being monitored',value:counts.monitored,description:'Check whether these cases need an update.',tone:'blue',href:dashboardHref('/incidents',{view:'monitoring'})},
+    {key:'open',label:'Open incidents',value:counts.open,description:'Unresolved cases awaiting follow-up or closure.',tone:'amber',href:dashboardHref('/incidents',{view:'open'})},
+    {key:'overdue',label:'Unresolved Lost reports',value:counts.lostUnresolved,description:'Lost item reports still awaiting recovery.',tone:'amber',href:dashboardHref('/lost-found',{view:'unresolved-lost'})},
+    {key:'matches',label:'Possible item matches',value:counts.possibleMatch,description:'Suggested lost-and-found matches ready for review.',tone:'blue',href:dashboardHref('/lost-found',{view:'possible-match'})},
   ].filter(row=>row.value>0)
   const actions=[
-    {label:'Record an incident',note:'Open a new incident report',icon:ShieldAlert,href:dashboardHref('/incidents',{action:'new'})},
-    {label:'Record a lost or found item',note:'Add an item to the logbook',icon:PackagePlus,href:dashboardHref('/lost-found',{action:'new'})},
-    {label:'View duty schedules',note:'See today’s finalized duty windows',icon:CalendarDays,href:dashboardHref(weeklySchedulePath,{date:campusToday})},
-    {label:'Prepare daily report',note:'Open report settings for the current Manila date',icon:FileText,href:dashboardHref('/reports')},
-  ]
+    {label:'Register Visitor',note:'Record a new campus visitor entry',icon:UserRoundPlus,href:dashboardHref('/visitors',{action:'new'}),path:'/visitors'},
+    {label:'Report Incident',note:'Submit a new incident report',icon:ShieldAlert,href:dashboardHref('/incidents',{action:'new'}),path:'/incidents'},
+    {label:'Record Lost or Found Item',note:'Add an item to the logbook',icon:PackagePlus,href:dashboardHref('/lost-found',{action:'new'}),path:'/lost-found'},
+    {label:'Open Duty Schedule',note:'Review finalized weekly duty coverage',icon:CalendarDays,href:dashboardHref(weeklySchedulePath,{date:campusToday}),path:weeklySchedulePath},
+  ].filter(action=>canAccessPath(db.currentUser,action.path))
 
   return <div className="dashboard-page">
-    <div className="page-heading"><div><h1>Security Dashboard</h1><p>Review the logbooks and follow up on work that needs attention.</p></div></div>
-    <Tabs rows={overviewTabs.filter(tab=>canAccessPath(db.currentUser,tab.to))}/>
-    <div className="dashboard-date"><CalendarDays size={17} aria-hidden="true"/><strong>{formatReportDate(campusToday,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</strong><span>Asia/Manila · Attendance is unverified</span></div>
+    <div className="page-heading"><div><h1>Security Dashboard</h1><p>Current campus operations overview and items needing follow-up.</p></div></div>
+    <div className="dashboard-date"><CalendarDays size={17} aria-hidden="true"/><strong>{formatReportDate(campusToday,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}</strong><span>Asia/Manila</span></div>
     {db.finalizedUnavailable&&<p className="callout amber">A finalized schedule snapshot is unavailable. Its duties are excluded.</p>}
     <section className="summaries dashboard-summaries" aria-label="Operations summary">
       {cards.map(card=><Link to={card.href} className={`panel summary dashboard-kpi dashboard-${card.color}`} key={card.key} data-metric={card.key}>
@@ -86,6 +82,5 @@ export default function Dashboard(){
         </li>)}</ul>
       </>:<div className="dashboard-logbook-empty"><strong>No {logbooks[logbook].label.toLowerCase()} records yet.</strong><p>New records will appear here when they are added to the logbook.</p></div>}
     </section>
-    <p className="dashboard-sample-note">Changes stay in this session. Reloading clears operational records.</p>
   </div>
 }
