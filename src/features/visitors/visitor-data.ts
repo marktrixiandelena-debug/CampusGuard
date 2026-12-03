@@ -4,7 +4,7 @@ import type { SessionUser } from '../auth/auth-data.ts'
 
 export type VisitorProfile={id:string}&({fullName:string;firstName?:never;middleName?:never;lastName?:never;idType?:never}|
   {fullName?:never;firstName:string;middleName?:string;lastName:string;idType:string})
-export type MonitoredVisit=Pick<Visit,'id'|'date'|'time'|'gate'|'entryAt'|'exitAt'|'exitGate'|'status'|'outcome'>
+export type MonitoredVisit=Visit
 export const visitorGates=securityGates
 // shortcut: gate-to-post relationships are unconfirmed; populate only after UNC confirms them.
 export const visitorGatePosts:Readonly<Record<string,string>>={}
@@ -16,8 +16,7 @@ export const checkoutReferral='Contact the Security Head if you cannot check out
 
 export function monitoredVisits(actor:SessionUser|null,visits:readonly Visit[]):MonitoredVisit[]{
   if(!hasPermission(actor,'visitors.monitor'))return []
-  return visits.filter(visit=>visitorGates.includes(visit.gate)).map(withVisitorEntryClock).map(({id,date,time,gate,entryAt,exitAt,exitGate,status,outcome})=>
-    ({id,date,time,gate,entryAt,exitAt,exitGate,status,outcome}))
+  return visits.filter(visit=>visitorGates.includes(visit.gate)).map(withVisitorEntryClock)
 }
 
 export function exactReturningProfiles(profiles:readonly VisitorProfile[],fullName:string){
@@ -53,7 +52,7 @@ export function visitorPeriodMatches(date:string,period:string,today:string){
 export function visitorSummary(visits:(MonitoredVisit&Partial<Pick<Visit,'vehicle'>>)[],today:string){
   const records=[...new Map(visits.map(visit=>[visit.id,visit])).values()]
   const entries=admittedVisits(records,today,today)
-  return {inside:records.filter(canCheckOut).length,entries:entries.length,vehicles:entries.filter(v=>v.vehicle&&v.vehicle!=='No').length,denied:records.filter(v=>withVisitorEntryClock(v).date===today&&v.outcome==='Denied').length}
+  return {inside:records.filter(canCheckOut).length,entries:entries.length,vehicles:entries.filter(v=>v.vehicle&&v.vehicle!=='No').length}
 }
 export function withVisitorEntryClock<T extends Pick<Visit,'date'|'time'|'entryAt'>>(visit:T):T{
   const at=recordedInstant(visit.entryAt)

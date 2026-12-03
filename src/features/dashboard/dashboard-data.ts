@@ -32,7 +32,7 @@ export function getDashboardSummary(db:DashboardRecords,visitorDate=TODAY){
   }
 }
 export function recentLogbookEntries(db:DashboardRecords,logbook:Logbook){
-  const records=logbook==='incidents'?db.incidents.map(i=>({id:i.id,...incidentReportingClock(i),title:incidentTypeLabel(i.type),location:i.location,status:i.status})):logbook==='visitors'?db.visits.map(withVisitorEntryClock).map(v=>({id:v.id,date:v.date,time:v.time,title:v.name,entryAt:v.entryAt,location:v.gate,status:v.outcome==='Denied'?'Denied':v.status})):db.items.map(i=>({id:i.id,date:i.date,time:i.time,title:i.name,location:i.location,status:i.status}))
+  const records=logbook==='incidents'?db.incidents.map(i=>({id:i.id,...incidentReportingClock(i),title:incidentTypeLabel(i.type),location:i.location,status:i.status})):logbook==='visitors'?db.visits.map(withVisitorEntryClock).map(v=>({id:v.id,date:v.date,time:v.time,title:v.name,entryAt:v.entryAt,location:v.gate,status:v.status})):db.items.map(i=>({id:i.id,date:i.date,time:i.time,title:i.name,location:i.location,status:i.status}))
   return records.sort((a,b)=>visitorEntryTimestamp(b).localeCompare(visitorEntryTimestamp(a))||b.id.localeCompare(a.id)).slice(0,5)
     .map(row=>isReportDate(row.date)?row:{...row,date:'',time:''})
 }

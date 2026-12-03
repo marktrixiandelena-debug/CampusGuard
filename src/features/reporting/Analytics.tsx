@@ -1,200 +1,411 @@
 import { useState } from 'react'
-import { BarChart3, CalendarClock, Info, PieChart, TrendingUp } from 'lucide-react'
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { BarChart3, Clock, Info, MapPin, PackageCheck, TrendingUp } from 'lucide-react'
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useDemo } from '../../app/store'
-import { useCampusDate } from '../../shared/hooks/useCampusDate'
-import { operationalPeriod } from './operational-summary'
-import { analyticsPeriods, countReportBuckets, createReportBuckets, formatReportDate, reportInterval, resolveAnalyticsRange, sources } from './reporting'
-import { Field, Heading, Panel, Segments, Select, Stats, Tabs } from '../../shared/ui/ui'
+import { useCampusMinute } from '../../shared/hooks/useCampusDate'
 import { canAccessPath } from '../auth/auth-data'
 import { reportsAnalyticsTabs } from '../../app/navigation'
+import { Field, Heading, Panel, Segments, Select, Tabs } from '../../shared/ui/ui'
+import { analyticsPeriods, resolveAnalyticsRange } from './reporting'
+import {
+  clampAnalyticsRange,
+  computeIncidentAnalytics,
+  computeLostFoundAnalytics,
+  computeVisitorAnalytics,
+  formatDuration,
+  formatHourLabel,
+  formatHourRange,
+  rangeSummaryLabel,
+} from './analytics-data'
+import type { AgingBucketRow } from './analytics-data'
 import './analytics.css'
 
 const number=new Intl.NumberFormat('en-US')
-const colors={visitors:'var(--navy)',incidents:'var(--text-muted)',lost:'var(--text-muted)',found:'var(--navy)',items:'var(--text-secondary)',assignments:'var(--navy-soft)'}
+const analyticsScopes=['All Areas','Visitor Traffic','Incident Patterns','Lost & Found'] as const
+type AnalyticsScope=typeof analyticsScopes[number]
+
 const tick={fontSize:12,fill:'#475569'}
 const tooltipStyle={borderRadius:8,border:'1px solid #cbd5e1',fontSize:13,color:'#142d4e',maxWidth:280,whiteSpace:'normal' as const}
-const share=(value:number,total:number)=>total?`${(value/total*100).toFixed(1)}%`:'0%'
-type Ranking={name:string;value:number;share:string;displayValue:string}
-type TimelinePoint={label:string;detail:string;visitors:number;lost:number;found:number}
-type Series={key:'visitors'|'lost'|'found';name:string;color:string;dashed?:boolean}
-const visitSeries:Series[]=[{key:'visitors',name:'Visitor entries',color:colors.visitors}]
-const itemSeries:Series[]=[{key:'lost',name:'Lost reports',color:colors.lost},{key:'found',name:'Found reports',color:colors.found,dashed:true}]
 
 function countScale(values:number[]){
   const maximum=Math.max(1,...values),step=Math.max(1,Math.ceil(maximum/4)),top=Math.ceil(maximum/step)*step
   return {top,ticks:Array.from({length:top/step+1},(_,i)=>i*step)}
 }
 
-function rank(rows:{name:string;value:number}[]):Ranking[]{
-  const total=rows.reduce((sum,row)=>sum+row.value,0)
-  return rows.sort((a,b)=>b.value-a.value||a.name.localeCompare(b.name)).map(row=>({...row,share:share(row.value,total),displayValue:`${number.format(row.value)} · ${share(row.value,total)}`}))
-}
-function NoRecords({label,icon}:{label:string;icon:'trend'|'pie'|'bars'|'duty'}){
-  const Icon=icon==='trend'?TrendingUp:icon==='pie'?PieChart:icon==='bars'?BarChart3:CalendarClock
-  return <div className="analytics-empty"><Icon size={22} aria-hidden="true"/><span>{label}</span></div>
-}
 function InfoHint({label}:{label:string}){
   return <span className="analytics-info-hint" title={label} aria-label={label} tabIndex={0}><Info size={15} aria-hidden="true"/></span>
 }
-function Timeline({data,series,title,interval}:{data:TimelinePoint[];series:Series[];title:string;interval:string}){
-  const scale=countScale(data.flatMap(row=>series.map(s=>row[s.key])))
-  return <><div className="analytics-legend">{series.map(s=><span key={s.key}><i style={{borderColor:s.color,borderTopStyle:s.dashed?'dashed':'solid'}}/>{s.name}</span>)}</div><div className="analytics-chart">
-    <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-      <LineChart data={data} accessibilityLayer aria-label={`${title}. Use left and right arrow keys to explore exact values.`} margin={{top:16,right:18,bottom:12,left:0}}>
-        <CartesianGrid vertical={false} stroke="#e2e8f0" strokeDasharray="3 4"/>
-        <XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} minTickGap={30} interval="preserveStartEnd" tickMargin={12}/>
-        <YAxis tick={tick} axisLine={false} tickLine={false} allowDecimals={false} domain={[0,scale.top]} ticks={scale.ticks} width={40}/>
-        <Tooltip contentStyle={tooltipStyle} labelFormatter={(_,payload)=>payload[0]?.payload.detail} formatter={(value,name)=>[number.format(Number(value)),name]} cursor={{stroke:'#94a3b8',strokeDasharray:'3 3'}}/>
-        {series.map(s=><Line key={s.key} type="linear" dataKey={s.key} name={s.name} stroke={s.color} strokeWidth={2.5} strokeDasharray={s.dashed?'6 4':undefined} dot={{r:2.5,strokeWidth:1.5,fill:'#fff'}} activeDot={{r:5}} isAnimationActive={false}/>)}
-      </LineChart>
-    </ResponsiveContainer>
-  </div><p className="analytics-axis-caption">{series===visitSeries?'Visitor entries':'Reports'} per {interval} · campus local time{data.some(row=>row.label.endsWith('*'))?' · * Partial month':''}</p></>
+
+function EmptyState({label,detail,icon}:{label:string;detail?:string;icon:'bars'|'trend'|'map'|'clock'|'package'}){
+  const Icon=icon==='trend'?TrendingUp:icon==='map'?MapPin:icon==='clock'?Clock:icon==='package'?PackageCheck:BarChart3
+  return <div className="analytics-empty"><Icon size={22} aria-hidden="true"/><strong>{label}</strong>{detail&&<span>{detail}</span>}</div>
 }
-function DutyAssignmentCard({assigned,vacant,personnel,groups}:{assigned:number;vacant:number;personnel:number;groups:Ranking[]}){
-  const total=assigned+vacant
-  const pct=total>0?Math.round((assigned/total)*100):0
-  const maxGroup=Math.max(1,...groups.map(group=>group.value))
-  return <div className="analytics-duty-card">
-    <div className="analytics-coverage-summary" role="img" aria-label={`Duty assignment coverage: ${pct}% (${number.format(assigned)} of ${number.format(total)} duty windows assigned, ${number.format(vacant)} vacant, ${number.format(personnel)} distinct personnel).`}>
-      <div className="analytics-coverage-headline">
-        <strong>{pct}%</strong>
-        <span>{number.format(assigned)} of {number.format(total)} duty windows assigned · {number.format(personnel)} {personnel===1?'person':'personnel'}</span>
+
+function AgingBreakdown({rows,total,emptyLabel}:{rows:AgingBucketRow[];total:number;emptyLabel:string}){
+  if(!total)return <p className="analytics-inline-meta">{emptyLabel}</p>
+  const max=Math.max(1,...rows.map(r=>r.count))
+  return <ul className="analytics-aging-list">
+    {rows.map(row=><li key={row.key} className={`analytics-aging-row is-${row.tone}`}>
+      <div className="analytics-aging-meta">
+        <span>{row.label}</span>
+        <strong>{number.format(row.count)}</strong>
       </div>
-      <div className="analytics-status-track" aria-hidden="true"><div className="analytics-coverage-fill" style={{width:`${pct}%`}}/></div>
-      <div className="analytics-coverage-split">
-        <span>{number.format(assigned)} Assigned</span>
-        <span>{number.format(vacant)} Vacant</span>
+      <div className="analytics-bar-track" aria-hidden="true">
+        <div className="analytics-bar-fill" style={{width:row.count?`${Math.max(4,(row.count/max)*100)}%`:'0%'}}/>
       </div>
+    </li>)}
+  </ul>
+}
+
+function ReturnRateRing({pct,smallSample,returned,total}:{pct:number|null;smallSample:boolean;returned:number;total:number}){
+  const radius=44,circumference=2*Math.PI*radius
+  const progress=pct!==null?circumference*(1-pct/100):circumference
+  return <div className="analytics-ring" role="img" aria-label={total?`Found-item return rate: ${returned} of ${total} returned${pct!==null?` (${pct}%)`:''}`:'No found items in this period'}>
+    <svg viewBox="0 0 112 112" width="112" height="112" aria-hidden="true">
+      <circle cx="56" cy="56" r={radius} className="analytics-ring-track"/>
+      {pct!==null&&pct>0&&<circle cx="56" cy="56" r={radius} className="analytics-ring-fill"
+        strokeDasharray={circumference} strokeDashoffset={progress} transform="rotate(-90 56 56)"/>}
+    </svg>
+    <div className="analytics-ring-center">
+      <strong>{total===0?'—':smallSample?`${returned}/${total}`:`${pct}%`}</strong>
+      <span>{smallSample?'Returned':'Return rate'}</span>
     </div>
-    {groups.length>0&&<div className="analytics-group-breakdown">
-      <h3>Assigned Duties by Group</h3>
-      <ul className="analytics-group-list">{groups.map(group=><li key={group.name}>
-        <div className="analytics-group-meta"><span>{group.name}</span><strong>{number.format(group.value)}</strong></div>
-        <div className="analytics-status-track" aria-hidden="true"><div className="analytics-coverage-fill" style={{width:`${(group.value/maxGroup)*100}%`}}/></div>
-      </li>)}</ul>
-    </div>}
-    <p className="analytics-duty-note">Scheduled assignments only. Attendance is unverified.</p>
-  </div>
-}
-function RankingTable({title,data,unit,columnLabel}:{title:string;data:Ranking[];unit:string;columnLabel:string}){
-  return <div className="analytics-table-scroll" role="region" aria-label={title} tabIndex={0}><table><caption>{title}</caption><thead><tr><th scope="col">{columnLabel}</th><th scope="col">{unit}</th><th scope="col">Share of total</th></tr></thead><tbody>{data.length?data.map(row=><tr key={row.name}><th scope="row">{row.name}</th><td>{number.format(row.value)}</td><td>{row.share}</td></tr>):<tr><td colSpan={3}>No records in this period.</td></tr>}</tbody><tfoot><tr><th scope="row">Total</th><td>{number.format(data.reduce((sum,row)=>sum+row.value,0))}</td><td>{data.some(row=>row.value)?'100%':'0%'}</td></tr></tfoot></table></div>
-}
-function IncidentStatusChart({open,resolved}:{open:number;resolved:number}){
-  const total=open+resolved
-  const rows=[
-    {name:'Open',value:open,tone:'open',pct:total?(open/total*100):0,share:share(open,total)},
-    {name:'Resolved',value:resolved,tone:'resolved',pct:total?(resolved/total*100):0,share:share(resolved,total)},
-  ]
-  return <div className="analytics-status-chart" role="img" aria-label={`Incidents by status: ${number.format(open)} Open (${rows[0].share}), ${number.format(resolved)} Resolved (${rows[1].share}).`}>
-    <ul className="analytics-status-list">{rows.map(row=><li key={row.name} className={`analytics-status-row analytics-status-${row.tone}`}>
-      <div className="analytics-status-meta">
-        <span className="analytics-status-label"><i aria-hidden="true"/>{row.name}</span>
-        <strong>{number.format(row.value)} <span>({row.share})</span></strong>
-      </div>
-      <div className="analytics-status-track" aria-hidden="true"><div className="analytics-status-fill" style={{width:`${row.pct}%`}}/></div>
-    </li>)}</ul>
   </div>
 }
 
 export default function Analytics(){
   const db=useDemo()
-  const today=useCampusDate()
-  const [period,setPeriod]=useState('This Month'),[source,setSource]=useState('All Modules'),[from,setFrom]=useState(today),[to,setTo]=useState(today)
+  const {date:today,at:nowMs}=useCampusMinute()
+  const [period,setPeriod]=useState('Last 30 Days')
+  const [scope,setScope]=useState<AnalyticsScope>('All Areas')
+  const [from,setFrom]=useState(today)
+  const [to,setTo]=useState(today)
   const [showData,setShowData]=useState(false)
-  const range=resolveAnalyticsRange(period,to,from)
-  const visible=(name:string)=>source==='All Modules'||source===name
-  const {visits,incidents,items,coverage,returnedItems,possibleMatches,openIncidents,resolvedIncidents}=operationalPeriod(db,range,
-    range&&visible('Security Personnel')?db.getEffectiveDuties(range.from,range.to):[])
-  const buckets=range?createReportBuckets(range,period):[]
-  const visitorCounts=countReportBuckets(visits,buckets),lostCounts=countReportBuckets(items.filter(i=>i.type==='Lost'),buckets),foundCounts=countReportBuckets(items.filter(i=>i.type==='Found'),buckets)
-  const timeline:TimelinePoint[]=buckets.map((bucket,i)=>({label:bucket.label,detail:bucket.detail,visitors:visitorCounts[i],lost:lostCounts[i],found:foundCounts[i]}))
-  const interval=range?reportInterval(range,period):'day'
-  const incidentStatuses:Ranking[]=[
-    {name:'Open',value:openIncidents,share:share(openIncidents,incidents.length),displayValue:`${number.format(openIncidents)} · ${share(openIncidents,incidents.length)}`},
-    {name:'Resolved',value:resolvedIncidents,share:share(resolvedIncidents,incidents.length),displayValue:`${number.format(resolvedIncidents)} · ${share(resolvedIncidents,incidents.length)}`},
-  ]
-  const dutyGroups=rank(coverage.byGroup.filter(group=>group.value>0))
-  const lost=items.filter(i=>i.type==='Lost').length,found=items.filter(i=>i.type==='Found').length
-  const totals=[visible('Gate & Access')?visits.length:0,visible('Lost & Found')?lost:0,visible('Lost & Found')?found:0]
-  const withoutTime=totals.map((total,i)=>total-[visitorCounts,lostCounts,foundCounts][i].reduce((sum,count)=>sum+count,0))
-  const peak=Math.max(0,...visitorCounts),peakIndex=visitorCounts.indexOf(peak),peakTies=visitorCounts.filter(count=>count===peak).length
-  const summaryRows=[
-    {module:'Gate & Access',label:'Visitor Entries',value:number.format(visits.length),note:'Admitted visits · excludes denied entries',color:colors.visitors},
-    {module:'Security Incidents',label:'Incidents Recorded',value:number.format(incidents.length),note:`${number.format(openIncidents)} open · ${number.format(resolvedIncidents)} resolved`,color:colors.incidents},
-    {module:'Lost & Found',label:'Lost & Found Reports',value:number.format(items.length),note:`${number.format(lost)} lost · ${number.format(found)} found`,color:colors.items},
-    {module:'Security Personnel',label:'Scheduled Assignments',value:number.format(coverage.assigned),note:'Finalized duty windows · Attendance unverified',color:colors.assignments},
-  ].filter(row=>visible(row.module))
-  const reset=()=>{setPeriod('This Month');setSource('All Modules');setFrom(today);setTo(today)}
-  const isDefaultFilters=period==='This Month'&&source==='All Modules'&&to.slice(0,7)===today.slice(0,7)
+
+  const requestedRange=resolveAnalyticsRange(period,to,from)
+  const clamped=clampAnalyticsRange(requestedRange,today)
+  const effectiveRange=clamped?.effective??null
+
+  const visitor=computeVisitorAnalytics(db.visits,effectiveRange,period)
+  const incident=computeIncidentAnalytics(db.incidents,db.incidentCases,effectiveRange,period,nowMs)
+  const lostFound=computeLostFoundAnalytics(db.items,effectiveRange,nowMs)
+
+  const showVisitors=scope==='All Areas'||scope==='Visitor Traffic'
+  const showIncidents=scope==='All Areas'||scope==='Incident Patterns'
+  const showLostFound=scope==='All Areas'||scope==='Lost & Found'
+
+  const reset=()=>{setPeriod('Last 30 Days');setScope('All Areas');setFrom(today);setTo(today)}
+  const isDefault=period==='Last 30 Days'&&scope==='All Areas'&&to===today
   const changePeriod=(value:string)=>{
-    if(value==='Custom'&&range){setFrom(range.from);setTo(range.to)}
+    if(value==='Custom'&&effectiveRange){setFrom(effectiveRange.from);setTo(effectiveRange.to)}
     else if(value==='This Month'&&!to){setTo(today)}
     setPeriod(value)
   }
-  const totalDutyWindows=coverage.assigned+coverage.vacant
 
-  return <div className={`analytics-page${source!=='All Modules'?' analytics-single-module':''}`}>
-    <Heading title="Security Analytics" subtitle="Operational activity trends and summaries across campus security records"/>
+  const hourlyScale=countScale(visitor.hourly.map(r=>r.total))
+  const visitorTrendScale=countScale(visitor.trend.flatMap(r=>[r.gate1,r.gate2]))
+  const incidentTrendScale=countScale(incident.trend.map(r=>r.count))
+  const maxLocationCount=Math.max(1,...incident.locations.map(r=>r.count))
+
+  return <div className="analytics-page">
+    <Heading title="Security Analytics" subtitle="Operational patterns, resolution performance, and custody insights for management decision support."/>
     <Tabs rows={reportsAnalyticsTabs.filter(tab=>canAccessPath(db.currentUser,tab.to))}/>
+
     <section className="panel analytics-filters" aria-label="Analytics filters">
-      <div className="analytics-presets"><span className="analytics-field-label">Reporting period</span><Segments label="Analytics reporting period" options={analyticsPeriods} value={period} change={changePeriod}/></div>
+      <div className="analytics-presets">
+        <span className="analytics-field-label">Reporting period</span>
+        <Segments label="Analytics reporting period" options={analyticsPeriods} value={period} change={changePeriod}/>
+      </div>
       <div className="analytics-filter-controls">
-        {period==='Custom'&&<Field label="From"><input aria-label="Analytics start date" type="date" value={from} max={to||undefined} required onChange={e=>setFrom(e.target.value)}/></Field>}
+        {period==='Custom'&&<Field label="From"><input aria-label="Analytics start date" type="date" value={from} max={to||today} required onChange={e=>setFrom(e.target.value)}/></Field>}
         {period==='This Month'
-          ?<Field label="Month"><input aria-label="Analytics month" type="month" value={to.slice(0,7)} required onChange={e=>setTo(e.target.value?`${e.target.value}-01`:'')}/></Field>
-          :<Field label={period==='Custom'?'To':period==='This Year'?'Date in year':period==='Today'?'Selected date':'Period ending'}><input aria-label="Analytics end date" type="date" value={to} min={period==='Custom'?from:undefined} required onChange={e=>setTo(e.target.value)}/></Field>}
-        <Field label="Source module"><Select label="Analytics source module" value={source} change={setSource} options={sources}/></Field>
-        <button className="outline" disabled={isDefaultFilters} onClick={reset}>Reset Filters</button>
+          ?<Field label="Month"><input aria-label="Analytics month" type="month" value={to.slice(0,7)} max={today.slice(0,7)} required onChange={e=>setTo(e.target.value?`${e.target.value}-01`:'')}/></Field>
+          :<Field label={period==='Custom'?'To':period==='This Year'?'Date in year':period==='Today'?'Selected date':'Period ending'}>
+            <input aria-label="Analytics end date" type="date" value={to} min={period==='Custom'?from:undefined} max={today} required onChange={e=>setTo(e.target.value)}/>
+          </Field>}
+        <Field label="Focus area"><Select label="Analytics focus area" value={scope} change={value=>setScope(value as AnalyticsScope)} options={[...analyticsScopes]}/></Field>
+        <button type="button" className="outline" disabled={isDefault} onClick={reset}>Reset Filters</button>
       </div>
-      {range?<div className="analytics-active-range" aria-live="polite"><strong>{range.from===range.to?formatReportDate(range.from):`${formatReportDate(range.from)} – ${formatReportDate(range.to)}`}</strong><span>{source!=='All Modules'?`${source} · `:''}{interval==='hour'?'Hourly':interval==='day'?'Daily':interval==='week'?'Weekly':'Monthly'} trends · Asia/Manila</span></div>:<p className="analytics-range-error" role="alert">Choose valid dates. The start date must be on or before the end date.</p>}
+      {clamped
+        ?<div className="analytics-active-range" aria-live="polite">
+            <strong>{rangeSummaryLabel(clamped)}</strong>
+            <span>{scope!=='All Areas'?`${scope} · `:''}Asia/Manila{clamped.clampedToToday?' · Future dates excluded':''}</span>
+          </div>
+        :<p className="analytics-range-error" role="alert">Choose valid dates. The start date must be on or before the end date.</p>}
     </section>
-    {range&&<>
-      <Stats title="Period overview" metadata={source!=='All Modules'?source:undefined} rows={summaryRows}/>
-      <div className="analytics-grid">
-        {visible('Gate & Access')&&<Panel title="Visitor Entries Over Time" className="analytics-card"
-          action={<InfoHint label="Admitted visitor entries only; excludes denied entries."/>}>
-          {visits.length?<><Timeline data={timeline} series={visitSeries} title="Visitor entries over time" interval={interval}/>
-            {peak>0&&<p className="analytics-inline-meta">Peak: <strong>{number.format(peak)} entries</strong> · {buckets[peakIndex].detail}{peakTies>1?` (+${peakTies-1} tied)`:''}</p>}</>
-            :<NoRecords label="No visitor entries" icon="trend"/>}
-        </Panel>}
-        {visible('Security Incidents')&&<Panel title="Incidents by Status" className="analytics-card"
-          action={<InfoHint label="Reflects the current status of incidents recorded within the selected period."/>}>
-          {incidents.length?<><IncidentStatusChart open={openIncidents} resolved={resolvedIncidents}/>
-            <p className="analytics-inline-meta">Current status of incidents recorded in this period.</p></>
-            :<NoRecords label="No incidents recorded" icon="pie"/>}
-        </Panel>}
-        {visible('Lost & Found')&&<Panel title="Lost & Found Reports Over Time" className="analytics-card"
-          action={<InfoHint label="Statuses reflect current state of item reports dated in this period."/>}>
-          {items.length?<><Timeline data={timeline} series={itemSeries} title="Lost and found reports over time" interval={interval}/>
-            {(returnedItems>0||possibleMatches>0)&&<div className="analytics-statuses">
-              {returnedItems>0&&<span><strong>{number.format(returnedItems)}</strong> Returned</span>}
-              {possibleMatches>0&&<span><strong>{number.format(possibleMatches)}</strong> Possible matches</span>}
-            </div>}</>
-            :<NoRecords label="No item reports recorded" icon="bars"/>}
-        </Panel>}
-        {visible('Security Personnel')&&<Panel title="Assigned Duties by Group" className="analytics-card"
-          action={<InfoHint label="Scheduled assignments from finalized rosters only. Attendance is unverified."/>}>
-          {totalDutyWindows>0
-            ?<DutyAssignmentCard assigned={coverage.assigned} vacant={coverage.vacant} personnel={coverage.personnel} groups={dutyGroups}/>
-            :<NoRecords label="No scheduled duties" icon="duty"/>}
-          {db.finalizedUnavailable&&<p className="callout amber">A finalized snapshot is unavailable. Its duties are excluded.</p>}
-        </Panel>}
-      </div>
+
+    {clamped?.isFutureOnly&&<section className="panel analytics-future-notice" role="status">
+      <EmptyState icon="clock" label="Selected period is in the future" detail="Analytics only evaluates recorded historical and current-day transactions. Choose a period on or before today."/>
+    </section>}
+
+    {effectiveRange&&<>
+      <section className="analytics-highlights" aria-label="Key analytical indicators">
+        {showVisitors&&<article className="panel analytics-highlight">
+          <span className="analytics-highlight-label">Peak Visitor Hour</span>
+          <strong>{visitor.peakHour!==null?formatHourRange(visitor.peakHour):'No data'}</strong>
+          <p>{visitor.peakHour!==null?`${number.format(visitor.peakCount)} ${visitor.peakCount===1?'entry':'entries'}${visitor.peakTies>1?` (+${visitor.peakTies-1} tied)`:''} in period`:'No timed visitor entries recorded'}</p>
+        </article>}
+        {showVisitors&&<article className="panel analytics-highlight">
+          <span className="analytics-highlight-label">Primary Gate Load</span>
+          <strong>{visitor.busiestGate?visitor.busiestGate.shortLabel:visitor.gatesTied?'Even split':'No data'}</strong>
+          <p>{visitor.total>0
+            ?`${visitor.gates[0].shortLabel}: ${number.format(visitor.gates[0].count)} · ${visitor.gates[1].shortLabel}: ${number.format(visitor.gates[1].count)}`
+            :'No gate entries recorded'}</p>
+        </article>}
+        {showIncidents&&<article className="panel analytics-highlight">
+          <span className="analytics-highlight-label">Median Incident Resolution</span>
+          <strong>{incident.medianResolutionMs!==null?formatDuration(incident.medianResolutionMs):'Insufficient data'}</strong>
+          <p>{incident.resolutionSampleSize>0
+            ?`Based on ${number.format(incident.resolutionSampleSize)} resolved ${incident.resolutionSampleSize===1?'case':'cases'}${incident.openOver7Days>0?` · ${incident.openOver7Days} open > 7d`:''}`
+            :incident.totalOpenCurrent>0?`${number.format(incident.totalOpenCurrent)} currently open (${incident.openOver7Days} over 7 days)`:'No resolved incidents with timestamps'}</p>
+        </article>}
+        {showLostFound&&<article className="panel analytics-highlight">
+          <span className="analytics-highlight-label">Found-Item Return Rate</span>
+          <strong>{lostFound.totalFoundInPeriod===0?'No data':lostFound.smallSample?`${lostFound.returnedInPeriod} of ${lostFound.totalFoundInPeriod}`:`${lostFound.returnRatePct}%`}</strong>
+          <p>{lostFound.totalFoundInPeriod>0
+            ?`${lostFound.returnedInPeriod} of ${lostFound.totalFoundInPeriod} found items returned${lostFound.medianReleaseMs!==null?` · Median ${formatDuration(lostFound.medianReleaseMs)}`:''}`
+            :'No found items recorded in period'}</p>
+        </article>}
+      </section>
+
+      {showVisitors&&<section className="analytics-section" aria-labelledby="section-visitors">
+        <header className="analytics-section-header">
+          <div>
+            <h2 id="section-visitors">Visitor Traffic Patterns</h2>
+            <p>Supports gate staffing allocation and peak-hour deployment decisions across Gate 1 and Gate 2.</p>
+          </div>
+        </header>
+
+        <div className="analytics-asymmetric-row">
+          <Panel title="Peak Visitor Hours" className="analytics-card"
+            action={<InfoHint label="Hourly distribution of recorded campus visitor entries (Asia/Manila)."/>}>
+            {visitor.total>0&&visitor.peakHour!==null?<>
+              <div className="analytics-chart">
+                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                  <BarChart data={visitor.hourly} accessibilityLayer aria-label="Peak visitor hours bar chart" margin={{top:14,right:14,bottom:6,left:0}}>
+                    <CartesianGrid vertical={false} stroke="#e2e8f0" strokeDasharray="3 4"/>
+                    <XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} tickMargin={10}/>
+                    <YAxis tick={tick} axisLine={false} tickLine={false} allowDecimals={false} domain={[0,hourlyScale.top]} ticks={hourlyScale.ticks} width={34}/>
+                    <Tooltip contentStyle={tooltipStyle} labelFormatter={(_,payload)=>payload[0]?.payload.detail} formatter={value=>[number.format(Number(value)),'Entries']} cursor={{fill:'#f1f5f9'}}/>
+                    <Bar dataKey="total" name="Entries" fill="var(--navy)" radius={[6,6,0,0]} maxBarSize={36} isAnimationActive={false}/>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <p className="analytics-inline-meta">
+                Peak congestion: <strong>{formatHourRange(visitor.peakHour)}</strong> ({number.format(visitor.peakCount)} {visitor.peakCount===1?'entry':'entries'}{visitor.peakTies>1?` · +${visitor.peakTies-1} tied`:''}).
+                {visitor.missingTimeCount>0&&` ${visitor.missingTimeCount} ${visitor.missingTimeCount===1?'record':'records'} excluded due to missing entry time.`}
+              </p>
+            </>:<EmptyState icon="bars" label="No hourly visitor data" detail="Hourly entry distribution will appear once timed visitor entries exist in this period."/>}
+          </Panel>
+
+          <Panel title="Gate 1 vs. Gate 2 Workload" className="analytics-card"
+            action={<InfoHint label="Comparison of recorded visitor volume and peak hours between Gate 1 (Main) and Gate 2 (Side)."/>}>
+            {visitor.total>0?<div className="analytics-gate-panel">
+              <div className="analytics-split-bar" role="img" aria-label={`Gate share: ${visitor.gates.map(g=>`${g.shortLabel} ${g.count}`).join(', ')}`}>
+                {visitor.gates.map((gate,i)=>gate.count>0&&<span key={gate.gate} className={`analytics-split-seg is-gate-${i+1}`} style={{width:`${(gate.count/visitor.total)*100}%`}}/>)}
+              </div>
+              <ul className="analytics-gate-list">
+                {visitor.gates.map((gate,i)=><li key={gate.gate} className="analytics-gate-item">
+                  <div className="analytics-gate-head">
+                    <span className={`analytics-dot is-gate-${i+1}`} aria-hidden="true"/>
+                    <strong>{gate.shortLabel}</strong>
+                    <span className="analytics-gate-count">
+                      <b>{number.format(gate.count)}</b>
+                      {visitor.total>=5&&gate.sharePct!==null&&<small> ({gate.sharePct}%)</small>}
+                    </span>
+                  </div>
+                  <p className="analytics-gate-sub">
+                    {gate.peakHour!==null?`Busiest hour: ${formatHourLabel(gate.peakHour)} (${number.format(gate.peakCount)} ${gate.peakCount===1?'entry':'entries'})`:'No entries in this period'}
+                  </p>
+                </li>)}
+              </ul>
+              {visitor.total<5&&<p className="analytics-small-sample">Share percentages are hidden for small sample sizes (&lt; 5 entries).</p>}
+            </div>:<EmptyState icon="bars" label="No gate activity recorded" detail="Gate workload comparison requires recorded entries within the selected period."/>}
+          </Panel>
+        </div>
+
+        <Panel title={`Visitor Traffic Trend (${visitor.interval==='hour'?'Hourly':visitor.interval==='day'?'Daily':visitor.interval==='week'?'Weekly':'Monthly'})`} className="analytics-card analytics-full-card"
+          action={<InfoHint label="Visitor traffic over time split by gate. Future dates are excluded."/>}>
+          {visitor.total>0&&visitor.trend.length>0?<>
+            <div className="analytics-legend">
+              <span><i style={{borderColor:'var(--navy)'}}/>Gate 1 (Main)</span>
+              <span><i style={{borderColor:'#0f766e',borderTopStyle:'dashed'}}/>Gate 2 (Side)</span>
+            </div>
+            <div className="analytics-chart analytics-chart-compact">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <LineChart data={visitor.trend} accessibilityLayer aria-label="Visitor traffic trend by gate" margin={{top:12,right:18,bottom:8,left:0}}>
+                  <CartesianGrid vertical={false} stroke="#e2e8f0" strokeDasharray="3 4"/>
+                  <XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} minTickGap={28} interval="preserveStartEnd" tickMargin={10}/>
+                  <YAxis tick={tick} axisLine={false} tickLine={false} allowDecimals={false} domain={[0,visitorTrendScale.top]} ticks={visitorTrendScale.ticks} width={34}/>
+                  <Tooltip contentStyle={tooltipStyle} labelFormatter={(_,payload)=>payload[0]?.payload.detail} formatter={(value,name)=>[number.format(Number(value)),name]} cursor={{stroke:'#94a3b8',strokeDasharray:'3 3'}}/>
+                  <Line type="linear" dataKey="gate1" name="Gate 1 (Main)" stroke="var(--navy)" strokeWidth={2.5} dot={{r:2.5,fill:'#fff'}} activeDot={{r:5}} isAnimationActive={false}/>
+                  <Line type="linear" dataKey="gate2" name="Gate 2 (Side)" stroke="#0f766e" strokeWidth={2.25} strokeDasharray="6 4" dot={{r:2.5,fill:'#fff'}} activeDot={{r:5}} isAnimationActive={false}/>
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+            <p className="analytics-axis-caption">Recorded visitor entries per {visitor.interval} · Asia/Manila{clamped?.clampedToToday?' · Clamped at today':''}</p>
+          </>:<EmptyState icon="trend" label="No visitor traffic in this period" detail="Try expanding the date range to review daily traffic trends."/>}
+        </Panel>
+      </section>}
+
+      {showIncidents&&<section className="analytics-section" aria-labelledby="section-incidents">
+        <header className="analytics-section-header">
+          <div>
+            <h2 id="section-incidents">Incident Patterns &amp; Resolution Performance</h2>
+            <p>Highlights recurring campus locations, response timeliness, and unresolved backlogs needing supervisory follow-up.</p>
+          </div>
+        </header>
+
+        <div className="analytics-asymmetric-row">
+          <Panel title="Incident Frequency by Location" className="analytics-card"
+            action={<InfoHint label="Incident counts grouped by normalized campus location for the selected period."/>}>
+            {incident.locations.length>0?<div className="analytics-location-body">
+              <ul className="analytics-location-list">
+                {incident.locations.map(loc=><li key={loc.name}>
+                  <div className="analytics-location-meta">
+                    <span>{loc.name}</span>
+                    <strong>{number.format(loc.count)}{incident.totalInPeriod>=5&&loc.sharePct!==null&&<small> ({loc.sharePct}%)</small>}</strong>
+                  </div>
+                  <div className="analytics-bar-track" aria-hidden="true">
+                    <div className="analytics-bar-fill is-navy" style={{width:`${(loc.count/maxLocationCount)*100}%`}}/>
+                  </div>
+                </li>)}
+              </ul>
+              <p className="analytics-inline-meta">Campus locations are normalized into standard areas for reliable grouping.</p>
+            </div>:<EmptyState icon="map" label="No incidents recorded in this period" detail="Location frequency will appear when incidents are logged in the selected date range."/>}
+          </Panel>
+
+          <Panel title="Resolution Performance &amp; Open Backlog" className="analytics-card"
+            action={<InfoHint label="Median time from submission to 'Incident resolved' case entry, plus current aging of all open incidents."/>}>
+            <div className="analytics-perf-body">
+              <div className="analytics-metric-pair">
+                <div>
+                  <span>Median resolution time</span>
+                  <strong>{incident.medianResolutionMs!==null?formatDuration(incident.medianResolutionMs):'Insufficient data'}</strong>
+                  <small>{incident.resolutionSampleSize>0
+                    ?`From ${number.format(incident.resolutionSampleSize)} resolved ${incident.resolutionSampleSize===1?'case':'cases'} in period`
+                    :incident.resolvedWithoutTimestamp>0?'Resolved cases lack resolution timestamps':'No resolved cases in this period'}</small>
+                </div>
+                <div>
+                  <span>Open over 7 days</span>
+                  <strong className={incident.openOver7Days>0?'is-amber':undefined}>{number.format(incident.openOver7Days)}</strong>
+                  <small>{incident.totalOpenCurrent>0
+                    ?`${number.format(incident.totalOpenCurrent)} currently open${incident.oldestOpenMs!==null?` · Oldest ${formatDuration(incident.oldestOpenMs)}`:''}`
+                    :'No unresolved incidents'}</small>
+                </div>
+              </div>
+              <div className="analytics-subblock">
+                <h3>Aging of Unresolved Incidents (Current)</h3>
+                <AgingBreakdown rows={incident.openAging} total={incident.totalOpenCurrent} emptyLabel="All recorded incidents are currently resolved."/>
+              </div>
+            </div>
+          </Panel>
+        </div>
+
+        <Panel title={`Incident Trend (${incident.interval==='hour'?'Hourly':incident.interval==='day'?'Daily':incident.interval==='week'?'Weekly':'Monthly'})`} className="analytics-card analytics-full-card"
+          action={<InfoHint label="Number of incidents reported across the selected period (Asia/Manila). Future dates are excluded."/>}>
+          {incident.totalInPeriod>0&&incident.trend.length>0?<>
+            <div className="analytics-chart analytics-chart-compact">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <LineChart data={incident.trend} accessibilityLayer aria-label="Incident trend over time" margin={{top:12,right:18,bottom:8,left:0}}>
+                  <CartesianGrid vertical={false} stroke="#e2e8f0" strokeDasharray="3 4"/>
+                  <XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} minTickGap={28} interval="preserveStartEnd" tickMargin={10}/>
+                  <YAxis tick={tick} axisLine={false} tickLine={false} allowDecimals={false} domain={[0,incidentTrendScale.top]} ticks={incidentTrendScale.ticks} width={34}/>
+                  <Tooltip contentStyle={tooltipStyle} labelFormatter={(_,payload)=>payload[0]?.payload.detail} formatter={value=>[number.format(Number(value)),'Incidents']} cursor={{stroke:'#94a3b8',strokeDasharray:'3 3'}}/>
+                  <Line type="linear" dataKey="count" name="Incidents" stroke="#b45309" strokeWidth={2.5} dot={{r:2.5,fill:'#fff'}} activeDot={{r:5}} isAnimationActive={false}/>
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+            <p className="analytics-axis-caption">Reported incidents per {incident.interval} · Asia/Manila</p>
+          </>:<EmptyState icon="trend" label="No incident trend to display" detail="No incidents were reported within the selected period."/>}
+        </Panel>
+      </section>}
+
+      {showLostFound&&<section className="analytics-section" aria-labelledby="section-lost-found">
+        <header className="analytics-section-header">
+          <div>
+            <h2 id="section-lost-found">Lost &amp; Found Recovery Performance</h2>
+            <p>Evaluates item return effectiveness, turnaround speed to verified release, and prolonged custody exposure.</p>
+          </div>
+        </header>
+
+        <div className="analytics-asymmetric-row">
+          <Panel title="Found-Item Return Performance" className="analytics-card"
+            action={<InfoHint label="Return rate and median time from found-item recording to verified physical release for items recorded in this period."/>}>
+            {lostFound.totalFoundInPeriod>0?<div className="analytics-recovery-body">
+              <div className="analytics-recovery-top">
+                <ReturnRateRing pct={lostFound.returnRatePct} smallSample={lostFound.smallSample} returned={lostFound.returnedInPeriod} total={lostFound.totalFoundInPeriod}/>
+                <dl className="analytics-recovery-stats">
+                  <div><dt>Found items (period)</dt><dd>{number.format(lostFound.totalFoundInPeriod)}</dd></div>
+                  <div><dt>Returned to owner</dt><dd>{number.format(lostFound.returnedInPeriod)}</dd></div>
+                  <div><dt>Awaiting claim</dt><dd>{number.format(lostFound.awaitingClaimInPeriod)}</dd></div>
+                  <div><dt>Median time to release</dt><dd>{lostFound.medianReleaseMs!==null?formatDuration(lostFound.medianReleaseMs):'Insufficient data'}</dd></div>
+                </dl>
+              </div>
+              <p className="analytics-inline-meta">
+                {lostFound.releaseSampleSize>0
+                  ?`Median release duration computed from ${number.format(lostFound.releaseSampleSize)} verified ${lostFound.releaseSampleSize===1?'release':'releases'}.`
+                  :'No verified releases with timestamps in this period.'}
+                {lostFound.smallSample?' Small sample (< 5 found items): shown as count ratio to avoid misleading percentages.':''}
+              </p>
+            </div>:<EmptyState icon="package" label="No found items in this period" detail="Found-item return rate and release turnaround require found-item records within the selected dates."/>}
+          </Panel>
+
+          <Panel title="Aging of Unclaimed Found Items" className="analytics-card"
+            action={<InfoHint label="Current custody duration of all found items still awaiting claim, measured from recording time to now."/>}>
+            <div className="analytics-perf-body">
+              <div className="analytics-metric-pair">
+                <div>
+                  <span>Currently unclaimed</span>
+                  <strong>{number.format(lostFound.totalUnclaimedCurrent)}</strong>
+                  <small>{lostFound.oldestUnclaimedMs!==null?`Oldest in custody: ${formatDuration(lostFound.oldestUnclaimedMs)}`:'No items currently in custody'}</small>
+                </div>
+                <div>
+                  <span>In custody over 14 days</span>
+                  <strong className={lostFound.unclaimedOver14Days>0?'is-amber':undefined}>{number.format(lostFound.unclaimedOver14Days)}</strong>
+                  <small>Review for prolonged custody follow-up</small>
+                </div>
+              </div>
+              <div className="analytics-subblock">
+                <h3>Custody Duration Breakdown (Current)</h3>
+                <AgingBreakdown rows={lostFound.unclaimedAging} total={lostFound.totalUnclaimedCurrent} emptyLabel="No unclaimed found items are currently held in custody."/>
+              </div>
+            </div>
+          </Panel>
+        </div>
+      </section>}
+
       <details className="panel analytics-data" open={showData} onToggle={e=>setShowData(e.currentTarget.open)}>
-        <summary>Data Tables <span>View exact values</span></summary>
+        <summary>Underlying Data Tables <span>View exact figures for audit and accessibility</span></summary>
         {showData&&<div className="analytics-table-content">
-          <p>Use arrow keys to explore charts, or read the values below. Zero means no matching records. * marks a partial month; weekly rows show their exact included dates.</p>
-          {(visible('Gate & Access')||visible('Lost & Found'))&&<div className="analytics-table-scroll" role="region" aria-label="Activity over time data" tabIndex={0}><table>
-            <caption>Activity over time · {formatReportDate(range.from)} – {formatReportDate(range.to)}</caption>
-            <thead><tr><th scope="col">{interval==='hour'?'Date and hour':'Date / interval'}</th>{visible('Gate & Access')&&<th scope="col">Visitor entries</th>}{visible('Lost & Found')&&<><th scope="col">Lost reports</th><th scope="col">Found reports</th></>}</tr></thead>
-            <tbody>{timeline.map((row,i)=><tr key={buckets[i].key}><th scope="row">{row.detail}</th>{visible('Gate & Access')&&<td>{number.format(row.visitors)}</td>}{visible('Lost & Found')&&<><td>{number.format(row.lost)}</td><td>{number.format(row.found)}</td></>}</tr>)}
-              {withoutTime.some(count=>count>0)&&<tr><th scope="row">Time not recorded</th>{visible('Gate & Access')&&<td>{number.format(withoutTime[0])}</td>}{visible('Lost & Found')&&<><td>{number.format(withoutTime[1])}</td><td>{number.format(withoutTime[2])}</td></>}</tr>}
-            </tbody>
-            <tfoot><tr><th scope="row">Total</th>{visible('Gate & Access')&&<td>{number.format(visits.length)}</td>}{visible('Lost & Found')&&<><td>{number.format(lost)}</td><td>{number.format(found)}</td></>}</tr></tfoot>
-          </table></div>}
-          {visible('Security Incidents')&&<RankingTable title="Incidents by status" columnLabel="Status" data={incidentStatuses} unit="Incidents"/>}
-          {visible('Security Personnel')&&<RankingTable title="Assigned windows by duty group" columnLabel="Duty group" data={dutyGroups} unit="Duty windows"/>}
+          <p>All metrics are computed directly from recorded CampusGuard transactions in Asia/Manila time. Future dates are excluded.</p>
+
+          {showVisitors&&visitor.total>0&&<div className="analytics-table-scroll" role="region" aria-label="Hourly visitor distribution" tabIndex={0}>
+            <table>
+              <caption>Hourly Visitor Distribution · {rangeSummaryLabel(clamped!)}</caption>
+              <thead><tr><th scope="col">Hour (Asia/Manila)</th><th scope="col">Gate 1 (Main)</th><th scope="col">Gate 2 (Side)</th><th scope="col">Total Entries</th></tr></thead>
+              <tbody>{visitor.hourly.map(row=><tr key={row.hour}><th scope="row">{row.detail}</th><td>{number.format(row.gate1)}</td><td>{number.format(row.gate2)}</td><td>{number.format(row.total)}</td></tr>)}</tbody>
+              <tfoot><tr><th scope="row">Total timed entries</th><td>{number.format(visitor.gates[0].count)}</td><td>{number.format(visitor.gates[1].count)}</td><td>{number.format(visitor.total-visitor.missingTimeCount)}</td></tr></tfoot>
+            </table>
+          </div>}
+
+          {showIncidents&&incident.locations.length>0&&<div className="analytics-table-scroll" role="region" aria-label="Incident frequency by location" tabIndex={0}>
+            <table>
+              <caption>Incident Frequency by Normalized Location · {rangeSummaryLabel(clamped!)}</caption>
+              <thead><tr><th scope="col">Campus Area</th><th scope="col">Incidents</th><th scope="col">Share</th></tr></thead>
+              <tbody>{incident.locations.map(loc=><tr key={loc.name}><th scope="row">{loc.name}</th><td>{number.format(loc.count)}</td><td>{incident.totalInPeriod>=5&&loc.sharePct!==null?`${loc.sharePct}%`:'—'}</td></tr>)}</tbody>
+              <tfoot><tr><th scope="row">Total</th><td>{number.format(incident.totalInPeriod)}</td><td>{incident.totalInPeriod>=5?'100%':'—'}</td></tr></tfoot>
+            </table>
+          </div>}
+
+          {showLostFound&&<div className="analytics-table-scroll" role="region" aria-label="Lost and found aging summary" tabIndex={0}>
+            <table>
+              <caption>Current Unclaimed Found Items by Custody Age</caption>
+              <thead><tr><th scope="col">Custody Age</th><th scope="col">Unclaimed Found Items</th></tr></thead>
+              <tbody>{lostFound.unclaimedAging.map(row=><tr key={row.key}><th scope="row">{row.label}</th><td>{number.format(row.count)}</td></tr>)}</tbody>
+              <tfoot><tr><th scope="row">Total currently unclaimed</th><td>{number.format(lostFound.totalUnclaimedCurrent)}</td></tr></tfoot>
+            </table>
+          </div>}
         </div>}
       </details>
     </>}

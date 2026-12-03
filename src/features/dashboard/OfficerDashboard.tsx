@@ -87,10 +87,10 @@ export default function OfficerDashboard(){
         {canMonitor&&<Panel title="Gate Monitoring" action={<Link className="dashboard-view-all" to={dashboardHref(gatePath)}>Monitor gates <ArrowRight size={15} aria-hidden="true"/></Link>}>
           <div className="officer-panel-body">
             <table className="officer-gate-summary">
-              <thead><tr><th scope="col">Gate</th><th scope="col">Inside</th><th scope="col">Entries Today</th><th scope="col">Denied Today</th></tr></thead>
-              <tbody>{overview.gates.map(({gate,inside,entries,denied})=><tr key={gate}>
+              <thead><tr><th scope="col">Gate</th><th scope="col">Inside</th><th scope="col">Entries Today</th></tr></thead>
+              <tbody>{overview.gates.map(({gate,inside,entries})=><tr key={gate}>
                 <th scope="row"><Link className="dashboard-view-all" to={dashboardHref(gatePath,{gate:gate.split(' (')[0],period:'All'})}>{gate}</Link></th>
-                <td>{inside}</td><td>{entries}</td><td>{denied}</td>
+                <td>{inside}</td><td>{entries}</td>
               </tr>)}</tbody>
             </table>
           </div>
@@ -98,18 +98,47 @@ export default function OfficerDashboard(){
 
         {canViewDrafts&&<Panel title="Weekly Duty Schedules" className="officer-draft-summary"
           action={<Link className="dashboard-view-all" to={dashboardHref(weeklySchedulePath)}>View schedules <ArrowRight size={15} aria-hidden="true"/></Link>}>
-          <div className="officer-panel-body">
-            <p className="officer-coverage-line">
-              <strong>{coverage.today.staff}</strong> scheduled today · <strong>{coverage.today.vacant}</strong> vacant
-              {coverage.today.unavailable>0&&<> · <strong>{coverage.today.unavailable}</strong> unavailable</>}
-            </p>
-            {draft?<div className="officer-draft-detail">
-              <div className="officer-draft-period"><h3>{formatReportDate(draft.record.start)} &ndash; {formatReportDate(draft.record.end)}</h3><Badge value={weeklyStatus(draft.record)}/></div>
-              <p className="muted">{draft.current?'Current coverage period':'Next coverage period'}{draftSaved&&` · Saved ${formatReportDate(draftSaved.date)} at ${draftSaved.time}`}</p>
-              <p><strong>{draft.assigned} of {draft.record.duties.length} duties assigned</strong> · {draft.vacant} vacant</p>
-              {draft.unavailable>0&&<p className="callout amber">{draft.unavailable} {draft.unavailable===1?'duty has':'duties have'} inactive or unavailable personnel.</p>}
-              {canAccessPath(user,weeklyDraftPath+draft.record.id)&&<Link className="dashboard-view-all" to={dashboardHref(weeklyDraftPath+draft.record.id)}>{weeklyEditable(draft.record)?'Edit Schedule':'Preview Schedule'} <ArrowRight size={15} aria-hidden="true"/></Link>}
-            </div>:<p className="muted">No unfinalized draft covers the current or upcoming period.</p>}
+          <div className="officer-panel-body officer-schedule-body">
+            <div className="officer-coverage-strip" aria-label="Today's scheduled coverage">
+              <div className="officer-coverage-stat">
+                <span>Scheduled today</span>
+                <strong>{number.format(coverage.today.staff)}</strong>
+              </div>
+              <div className="officer-coverage-stat">
+                <span>Vacant today</span>
+                <strong className={coverage.today.vacant>0?'is-warning':undefined}>{number.format(coverage.today.vacant)}</strong>
+              </div>
+              {coverage.today.unavailable>0&&<div className="officer-coverage-stat">
+                <span>Unavailable</span>
+                <strong className="is-danger">{number.format(coverage.today.unavailable)}</strong>
+              </div>}
+            </div>
+            {draft?(()=>{
+              const total=draft.record.duties.length
+              const pct=total?Math.round((draft.assigned/total)*100):0
+              return <div className="officer-draft-card">
+                <div className="officer-draft-header">
+                  <div className="officer-draft-meta">
+                    <div className="officer-draft-period">
+                      <h3>{formatReportDate(draft.record.start)} &ndash; {formatReportDate(draft.record.end)}</h3>
+                      <Badge value={weeklyStatus(draft.record)}/>
+                    </div>
+                    <p className="muted">{draft.current?'Current coverage period':'Next coverage period'}{draftSaved&&` · Saved ${formatReportDate(draftSaved.date)} at ${draftSaved.time}`}</p>
+                  </div>
+                  {canAccessPath(user,weeklyDraftPath+draft.record.id)&&<Link className="officer-draft-action" to={dashboardHref(weeklyDraftPath+draft.record.id)}>{weeklyEditable(draft.record)?'Edit Schedule':'Preview Schedule'} <ArrowRight size={15} aria-hidden="true"/></Link>}
+                </div>
+                <div className="officer-draft-progress">
+                  <div className="officer-draft-progress-labels">
+                    <span><strong>{draft.assigned} of {total}</strong> duties assigned</span>
+                    <span className="muted">{draft.vacant} vacant ({pct}%)</span>
+                  </div>
+                  <div className="officer-draft-bar" role="progressbar" aria-valuenow={draft.assigned} aria-valuemin={0} aria-valuemax={total} aria-label="Assigned weekly duties">
+                    <span style={{width:`${pct}%`}}/>
+                  </div>
+                </div>
+                {draft.unavailable>0&&<p className="callout amber">{draft.unavailable} {draft.unavailable===1?'duty has':'duties have'} inactive or unavailable personnel.</p>}
+              </div>
+            })():<div className="officer-draft-empty"><p className="muted">No unfinalized draft covers the current or upcoming period.</p></div>}
           </div>
         </Panel>}
       </div>

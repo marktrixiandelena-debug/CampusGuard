@@ -28,6 +28,7 @@ export function useStoreValue(){
   const gateDutyId=gate&&duty?.id
   const actions=commands.forSession(sessionKey)
   const visits=(hasPermission(currentUser,'visitors.identity.lookup.all')?visitor.visits:visitor.visits.filter(visit=>mayViewVisit(currentUser,visit))).map(withVisitorEntryClock)
+  const monitored=monitoredVisits(currentUser,visitor.visits)
   const fullPersonnel=hasPermission(currentUser,'personnel.private.read')
   const workPersonnel=hasPermission(currentUser,'personnel.read')||hasPermission(currentUser,'schedule.draft.read')
   const deployment=hasPermission(currentUser,'deployment.read')
@@ -38,8 +39,9 @@ export function useStoreValue(){
   const items=visibleLostFoundItems(currentUser,records.items)
   const itemDocuments=readItems?records.itemDocuments.filter(document=>readRelease||document.template!=='turnover'):[]
   const operationalActivity=projectOperationalActivity(currentUser,{...records,visits:visitor.visits,items,itemDocuments,activities:[...auth.activities,...activities]})
-  const visitorPeople=new Set(visits.flatMap(visit=>[visit.entryGuardId,visit.exitGuardId,...(visit.entryAssignment?.personIds??[]),...(visit.exitAssignment?.personIds??[])]))
-  const visitorActors=new Set(visits.flatMap(visit=>[visit.entryActorId,visit.exitActorId]))
+  const visibleVisits=[...visits,...monitored]
+  const visitorPeople=new Set(visibleVisits.flatMap(visit=>[visit.entryGuardId,visit.exitGuardId,...(visit.entryAssignment?.personIds??[]),...(visit.exitAssignment?.personIds??[])]))
+  const visitorActors=new Set(visibleVisits.flatMap(visit=>[visit.entryActorId,visit.exitActorId]))
   const myIncidentReports=ownIncidentReports(currentUser,records.incidents).map(report=>({...report,
     supplements:structuredClone(records.incidentCases[report.id]?.entries.filter(entry=>
       entry.kind==='Guard supplement'&&entry.actor.personId===currentUser?.personId)??[])}))
@@ -56,7 +58,7 @@ export function useStoreValue(){
   const demoRoles=auth.demoMode?(Object.keys(demoAccountIds) as UserRole[]).filter(role=>auth.accounts.some(account=>account.id===demoAccountIds[role])):[]
   return {...actions,enterDemo:commands.enterDemo,signIn:commands.signIn,sessionKey,currentUser,people,accounts,demoRoles,authResult:auth.result,demoMode:auth.demoMode,
     bootstrapStatus:initialRecords.bootstrapStatus,visits,gateDutyId,campusNow,currentDuty:ownDuties?duty:undefined,
-    monitoredVisits:monitoredVisits(currentUser,visitor.visits),
+    monitoredVisits:monitored,
     visitorProfiles:hasPermission(currentUser,'visitors.identity.lookup.all')?visitor.profiles:[],
     visitorResult:currentUser?.role==='Security Head'||(gateDutyId&&visitor.result?.dutyId===gateDutyId)?visitor.result:null,
     visitorActorName:(id:string)=>accountName(actions.isCurrentSession()&&visitorActors.has(id)?auth.accounts.find(account=>account.id===id):undefined,records.people),

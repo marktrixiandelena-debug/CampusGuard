@@ -22,8 +22,8 @@ export function getOfficerDashboard({monitoredVisits,items,people,weeklyDrafts}:
     .sort((a,b)=>a.start.localeCompare(b.start)||latest(a,b))[0]
   const assigned=draft?.duties.filter(duty=>duty.personnel)??[]
   const recent=[
-    ...monitoredVisits.map(({id,date,time,gate,entryAt,status,outcome})=>({
-      id,date,time,source:gate,status:outcome==='Denied'?'Denied':status,path:'/visitors',
+    ...monitoredVisits.map(({id,date,time,gate,entryAt,status})=>({
+      id,date,time,source:gate,status,path:'/visitors',
       at:entryAt,
     })),
     ...items.map(({id,date,time,type,status})=>({

@@ -48,7 +48,14 @@ dialog .personnel-profile-identity h3{margin:0;font-size:18px;line-height:1.4}
 .personnel-profile-contact dt,.personnel-status-choice legend{font-size:13px;color:var(--text-secondary);font-weight:600}
 .personnel-profile-contact dd{margin:4px 0 0}
 .personnel-profile-tools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
-.personnel-profile-tools button{min-height:44px}
+.personnel-profile-tools button{min-height:40px}
+.personnel-profile-actions{margin-top:20px;padding-top:16px;border-top:1px solid var(--border);display:grid;gap:8px}
+.personnel-profile-actions-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.personnel-photo-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.personnel-profile-actions-row button{min-height:40px}
+.personnel-profile-actions-row button:disabled{opacity:.5;cursor:not-allowed}
+.personnel-deactivate-note{margin:0;font-size:12px;text-align:right}
+@media(max-width:639px){.personnel-profile-actions-row{flex-direction:column;align-items:stretch}.personnel-photo-actions{width:100%}.personnel-photo-actions button,.personnel-profile-actions-row>button{width:100%}.personnel-deactivate-note{text-align:left}}
 .personnel-profile-facts .personnel-profile-contact{margin:0}
 .personnel-dialog-section{margin-top:18px;padding-top:12px;border-top:1px solid var(--border)}
 dialog .personnel-dialog-section h3{margin:0 0 12px;font-size:15px;font-weight:600}

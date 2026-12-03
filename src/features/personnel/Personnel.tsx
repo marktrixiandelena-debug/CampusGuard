@@ -400,12 +400,16 @@ export default function Personnel(){
         {canReadPrivate&&<><div><dt>Linked account</dt><dd>{linkedAccount?`${linkedAccount.role} · ${linkedAccount.enabled?'Enabled':'Disabled'}`:'No linked account'}</dd></div>
         {linkedAccount&&<div><dt>Effective account access</dt><dd>{linkedAccess?'Eligible to sign in':person.status==='Inactive'?'Unavailable · inactive personnel':linkedAccount.enabled?'Unavailable · account eligibility requirements not met':'Unavailable · account disabled'}</dd></div>}</>}
       </dl>
-      <div className="personnel-photo-actions">
-        {hasPortrait&&<button type="button" className="outline" ref={viewPhotoButton} onClick={()=>setPhotoMode('full')}>View full photo</button>}
-        {canEditPersonnel&&<><button type="button" className="outline" ref={editButton} onClick={()=>{resetPhoto(person.photo);setPhotoMode('edit')}}>{person.photo?'Update Photo':'Add Photo'}</button>
-        {!canDeactivate&&<p className="muted">The bootstrap Security Head profile stays active.</p>}
-        <button type="button" disabled={person.status==='Active'&&!canDeactivate} className={person.status==='Active'?'danger':'outline'} onClick={()=>{mutationPending.current=false;setConfirmation(person.status==='Active'?'deactivate':'reactivate')}}>{person.status==='Active'?'Deactivate Personnel':'Reactivate Personnel'}</button></>}
-      </div>
+      {(hasPortrait||canEditPersonnel)&&<div className="personnel-profile-actions">
+        <div className="personnel-profile-actions-row">
+          <div className="personnel-photo-actions">
+            {hasPortrait&&<button type="button" className="outline" ref={viewPhotoButton} onClick={()=>setPhotoMode('full')}>View full photo</button>}
+            {canEditPersonnel&&<button type="button" className="outline" ref={editButton} onClick={()=>{resetPhoto(person.photo);setPhotoMode('edit')}}>{person.photo?'Update Photo':'Add Photo'}</button>}
+          </div>
+          {canEditPersonnel&&<button type="button" disabled={person.status==='Active'&&!canDeactivate} className={person.status==='Active'?'danger':'outline'} onClick={()=>{mutationPending.current=false;setConfirmation(person.status==='Active'?'deactivate':'reactivate')}}>{person.status==='Active'?'Deactivate Personnel':'Reactivate Personnel'}</button>}
+        </div>
+        {canEditPersonnel&&!canDeactivate&&<p className="muted personnel-deactivate-note">The bootstrap Security Head profile stays active.</p>}
+      </div>}
     </section>
     {canReadDeployment&&<section className="personnel-profile-panel" id="personnel-panel-Duty-Schedule" role="tabpanel" aria-labelledby="personnel-tab-Duty-Schedule" hidden={profileTab!=='Duty Schedule'} tabIndex={0}>
       <h3>{originalProfile?'Original finalized duties':'Effective duties'}</h3>
